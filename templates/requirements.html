@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Requirements{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>Requirements</h2>
+    <a href="{{ url_for('requirement_new') }}" class="btn btn-primary">New Requirement</a>
+</div>
+
+<!-- Filters -->
+<form method="GET" class="card card-body mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label">Search</label>
+            <input type="text" class="form-control" name="q" value="{{ filters.q }}" placeholder="Title or description...">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Status</label>
+            <select class="form-select" name="status">
+                <option value="">All</option>
+                {% for s in statuses %}
+                <option value="{{ s }}" {{ 'selected' if filters.status == s }}>{{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Category</label>
+            <select class="form-select" name="category">
+                <option value="">All</option>
+                {% for c in categories %}
+                <option value="{{ c.id }}" {{ 'selected' if filters.category == c.id }}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Priority</label>
+            <select class="form-select" name="priority">
+                <option value="">All</option>
+                {% for p in priorities %}
+                <option value="{{ p }}" {{ 'selected' if filters.priority == p }}>{{ p }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <button type="submit" class="btn btn-outline-secondary me-1">Filter</button>
+            <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">Clear</a>
+        </div>
+    </div>
+</form>
+
+<!-- Results -->
+{% if requirements %}
+<div class="table-responsive">
+    <table class="table table-hover">
+        <thead class="table-light">
+            <tr>
+                <th>ID</th>
+                <th>Title</th>
+                <th>Category</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Author</th>
+                <th>Updated</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for req in requirements %}
+            <tr>
+                <td>{{ req.id }}</td>
+                <td><a href="{{ url_for('requirement_view', id=req.id) }}">{{ req.title }}</a></td>
+                <td>{{ req.category_ref.name if req.category_ref else '—' }}</td>
+                <td><span class="badge badge-priority-{{ req.priority }}">{{ req.priority }}</span></td>
+                <td><span class="badge badge-status-{{ req.status | replace(' ', '-') }}">{{ req.status }}</span></td>
+                <td>{{ req.author.username }}</td>
+                <td>{{ req.updated_at.strftime('%Y-%m-%d') }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- Pagination -->
+{% if pagination.pages > 1 %}
+<nav>
+    <ul class="pagination justify-content-center">
+        {% if pagination.has_prev %}
+        <li class="page-item">
+            <a class="page-link" href="{{ url_for('index', page=pagination.prev_num, **filters) }}">Previous</a>
+        </li>
+        {% endif %}
+        {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+            {% if p %}
+            <li class="page-item {{ 'active' if p == pagination.page }}">
+                <a class="page-link" href="{{ url_for('index', page=p, **filters) }}">{{ p }}</a>
+            </li>
+            {% else %}
+            <li class="page-item disabled"><span class="page-link">...</span></li>
+            {% endif %}
+        {% endfor %}
+        {% if pagination.has_next %}
+        <li class="page-item">
+            <a class="page-link" href="{{ url_for('index', page=pagination.next_num, **filters) }}">Next</a>
+        </li>
+        {% endif %}
+    </ul>
+</nav>
+{% endif %}
+
+{% else %}
+<div class="text-center text-muted py-5">
+    <p>No requirements found.</p>
+    <a href="{{ url_for('requirement_new') }}" class="btn btn-primary">Create your first requirement</a>
+</div>
+{% endif %}
+{% endblock %}
