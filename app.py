@@ -1,9 +1,12 @@
+import csv
+import io
 import os
 from datetime import datetime, timezone
 
 import pymysql
 from flask import (
     Flask,
+    Response,
     abort,
     flash,
     redirect,
@@ -341,6 +344,60 @@ def register_routes(app):
         db.session.commit()
         flash("Requirement deleted.", "info")
         return redirect(url_for("index"))
+
+    # -- Export -------------------------------------------------------------
+
+    @app.route("/export")
+    @login_required
+    def export_csv():
+        query = Requirement.query
+
+        # Apply same filters as index
+        search = request.args.get("q", "").strip()
+        if search:
+            query = query.filter(
+                db.or_(
+                    Requirement.title.ilike(f"%{search}%"),
+                    Requirement.description.ilike(f"%{search}%"),
+                )
+            )
+        status = request.args.get("status", "")
+        if status:
+            query = query.filter_by(status=status)
+        category = request.args.get("category", "", type=int)
+        if category:
+            query = query.filter_by(category_id=category)
+        priority = request.args.get("priority", "")
+        if priority:
+            query = query.filter_by(priority=priority)
+        project = request.args.get("project", "", type=int)
+        if project:
+            query = query.filter_by(project_id=project)
+
+        requirements = query.order_by(Requirement.updated_at.desc()).all()
+
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["ID", "Title", "Description", "Project", "Category", "Priority", "Status", "Author", "Created", "Updated"])
+        for req in requirements:
+            writer.writerow([
+                req.id,
+                req.title,
+                req.description or "",
+                req.project_ref.name if req.project_ref else "",
+                req.category_ref.name if req.category_ref else "",
+                req.priority,
+                req.status,
+                req.author.username,
+                req.created_at.strftime("%Y-%m-%d %H:%M"),
+                req.updated_at.strftime("%Y-%m-%d %H:%M"),
+            ])
+
+        return Response(
+            output.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": "attachment; filename=requirements.csv"},
+        )
 
     # -- Users (admin) -----------------------------------------------------
 
