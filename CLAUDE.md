@@ -25,7 +25,7 @@ gunicorn --bind 0.0.0.0:5000 --workers 3 wsgi:app
 
 ## Architecture
 
-- **app.py**: App factory (`create_app()`), SQLAlchemy models (User, Category, Requirement), all routes
+- **app.py**: App factory (`create_app()`), SQLAlchemy models (User, Project, Category, Requirement), all routes
 - **config.py**: Config classes (Development/Testing/Production) with environment-based DB URIs
 - **wsgi.py**: Gunicorn entry point
 - **Templates**: Bootstrap 5 + Jinja2, all extend `base.html`
@@ -33,17 +33,21 @@ gunicorn --bind 0.0.0.0:5000 --workers 3 wsgi:app
 ### Models
 
 - **User**: Auth via Flask-Login, roles: `admin` (first registered user) and `user`
-- **Category**: Lookup table seeded with defaults (Compliance, Regulatory, Business Rule, Security, Operational)
-- **Requirement**: Title, description, category, priority (Critical/High/Medium/Low), status (Draft/Active/In Review/Approved/Deprecated), linked to author
+- **Project**: Groups requirements; any user can create, admin can edit/delete
+- **Category**: Lookup table seeded with defaults (Compliance, Regulatory, Business Rule, Security, Operational); admin-managed
+- **Requirement**: Title, description, project, category, priority (Critical/High/Medium/Low), status (Draft/Active/In Review/Approved/Deprecated), linked to author
 
-### Auth
+### Auth & Permissions
 
 - Session-based via Flask-Login
 - `@login_required` on all routes except login/register
-- Edit/delete restricted to author or admin
+- Requirement edit/delete restricted to author or admin
+- User and category management restricted to admin
+- Project edit/delete restricted to admin; delete blocked if project has requirements
+- Self-service password change for all users
 
 ### Database
 
 - MySQL via PyMySQL; database auto-created on first run
 - SQLite in-memory for testing config
-- Tables auto-created via `db.create_all()`
+- Tables auto-created via `db.create_all()` (new columns on existing tables require manual ALTER or migration)
