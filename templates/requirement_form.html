@@ -24,7 +24,17 @@
                           rows="6">{{ requirement.description if requirement else '' }}</textarea>
             </div>
             <div class="row">
-                <div class="col-md-4 mb-3">
+                <div class="col-md-3 mb-3">
+                    <label for="project_id" class="form-label">Project</label>
+                    <select class="form-select" id="project_id" name="project_id">
+                        <option value="">— None —</option>
+                        {% for proj in projects %}
+                        <option value="{{ proj.id }}"
+                            {{ 'selected' if requirement and requirement.project_id == proj.id }}>{{ proj.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3 mb-3">
                     <label for="category_id" class="form-label">Category</label>
                     <select class="form-select" id="category_id" name="category_id">
                         <option value="">— Select —</option>
@@ -34,7 +44,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-4 mb-3">
+                <div class="col-md-3 mb-3">
                     <label for="priority" class="form-label">Priority</label>
                     <select class="form-select" id="priority" name="priority" required>
                         {% for p in priorities %}
@@ -43,7 +53,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-4 mb-3">
+                <div class="col-md-3 mb-3">
                     <label for="status" class="form-label">Status</label>
                     <select class="form-select" id="status" name="status" required>
                         {% for s in statuses %}

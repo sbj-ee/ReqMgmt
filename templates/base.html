@@ -35,13 +35,25 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{{ url_for('requirement_new') }}">New Requirement</a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('projects') }}">Projects</a>
+                    </li>
                 </ul>
                 <ul class="navbar-nav">
+                    {% if current_user.is_admin %}
                     <li class="nav-item">
-                        <span class="nav-link text-light">{{ current_user.username }}{% if current_user.is_admin %} (admin){% endif %}</span>
+                        <a class="nav-link" href="{{ url_for('users') }}">Users</a>
                     </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ url_for('logout') }}">Logout</a>
+                    {% endif %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                            {{ current_user.username }}{% if current_user.is_admin %} (admin){% endif %}
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="{{ url_for('change_password') }}">Change Password</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="{{ url_for('logout') }}">Logout</a></li>
+                        </ul>
                     </li>
                 </ul>
                 {% endif %}

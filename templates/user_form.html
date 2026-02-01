@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if edit_user else 'New' }} User{% endblock %}
+{% block content %}
+<div class="mb-3">
+    <a href="{{ url_for('users') }}">&larr; Back to users</a>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <h3>{{ 'Edit' if edit_user else 'New' }} User</h3>
+        <form method="POST">
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    <label for="username" class="form-label">Username</label>
+                    <input type="text" class="form-control" id="username" name="username"
+                           value="{{ edit_user.username if edit_user else '' }}" required>
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label for="email" class="form-label">Email</label>
+                    <input type="email" class="form-control" id="email" name="email"
+                           value="{{ edit_user.email if edit_user else '' }}" required>
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label for="role" class="form-label">Role</label>
+                    <select class="form-select" id="role" name="role" required>
+                        {% for r in roles %}
+                        <option value="{{ r }}" {{ 'selected' if edit_user and edit_user.role == r }}>{{ r }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="password" class="form-label">Password{% if edit_user %} (leave blank to keep current){% endif %}</label>
+                <input type="password" class="form-control" id="password" name="password"
+                       {{ '' if edit_user else 'required' }}>
+            </div>
+            <button type="submit" class="btn btn-primary">{{ 'Update' if edit_user else 'Create' }}</button>
+            <a href="{{ url_for('users') }}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

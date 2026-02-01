@@ -54,6 +54,14 @@ class User(UserMixin, db.Model):
         return self.role == "admin"
 
 
+class Project(db.Model):
+    __tablename__ = "projects"
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), unique=True, nullable=False)
+    description = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class Category(db.Model):
     __tablename__ = "categories"
     id = db.Column(db.Integer, primary_key=True)
@@ -67,6 +75,8 @@ class Requirement(db.Model):
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)
     category_id = db.Column(db.Integer, db.ForeignKey("categories.id"))
+    project_id = db.Column(db.Integer, db.ForeignKey("projects.id"))
+    project_ref = db.relationship("Project", backref=db.backref("requirements", lazy="dynamic"))
     priority = db.Column(db.String(20), default="Medium")
     status = db.Column(db.String(20), default="Draft")
     author_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
@@ -231,15 +241,21 @@ def register_routes(app):
         if priority:
             query = query.filter_by(priority=priority)
 
+        project = request.args.get("project", "", type=int)
+        if project:
+            query = query.filter_by(project_id=project)
+
         query = query.order_by(Requirement.updated_at.desc())
         pagination = query.paginate(page=page, per_page=ITEMS_PER_PAGE, error_out=False)
 
         categories = Category.query.order_by(Category.name).all()
+        projects = Project.query.order_by(Project.name).all()
         return render_template(
             "requirements.html",
             requirements=pagination.items,
             pagination=pagination,
             categories=categories,
+            projects=projects,
             statuses=Requirement.STATUSES,
             priorities=Requirement.PRIORITIES,
             filters={
@@ -247,6 +263,7 @@ def register_routes(app):
                 "status": status,
                 "category": category,
                 "priority": priority,
+                "project": project,
             },
         )
 
@@ -258,6 +275,7 @@ def register_routes(app):
                 title=request.form["title"].strip(),
                 description=request.form["description"].strip(),
                 category_id=request.form.get("category_id", type=int),
+                project_id=request.form.get("project_id", type=int),
                 priority=request.form["priority"],
                 status=request.form["status"],
                 author_id=current_user.id,
@@ -268,10 +286,12 @@ def register_routes(app):
             return redirect(url_for("requirement_view", id=req.id))
 
         categories = Category.query.order_by(Category.name).all()
+        projects = Project.query.order_by(Project.name).all()
         return render_template(
             "requirement_form.html",
             requirement=None,
             categories=categories,
+            projects=projects,
             statuses=Requirement.STATUSES,
             priorities=Requirement.PRIORITIES,
         )
@@ -293,6 +313,7 @@ def register_routes(app):
             req.title = request.form["title"].strip()
             req.description = request.form["description"].strip()
             req.category_id = request.form.get("category_id", type=int)
+            req.project_id = request.form.get("project_id", type=int)
             req.priority = request.form["priority"]
             req.status = request.form["status"]
             db.session.commit()
@@ -300,10 +321,12 @@ def register_routes(app):
             return redirect(url_for("requirement_view", id=req.id))
 
         categories = Category.query.order_by(Category.name).all()
+        projects = Project.query.order_by(Project.name).all()
         return render_template(
             "requirement_form.html",
             requirement=req,
             categories=categories,
+            projects=projects,
             statuses=Requirement.STATUSES,
             priorities=Requirement.PRIORITIES,
         )
@@ -318,6 +341,164 @@ def register_routes(app):
         db.session.commit()
         flash("Requirement deleted.", "info")
         return redirect(url_for("index"))
+
+    # -- Users (admin) -----------------------------------------------------
+
+    @app.route("/users")
+    @login_required
+    def users():
+        if not current_user.is_admin:
+            abort(403)
+        all_users = User.query.order_by(User.username).all()
+        return render_template("users.html", users=all_users)
+
+    @app.route("/user/new", methods=["GET", "POST"])
+    @login_required
+    def user_new():
+        if not current_user.is_admin:
+            abort(403)
+        if request.method == "POST":
+            username = request.form["username"].strip()
+            email = request.form["email"].strip()
+            password = request.form["password"]
+            role = request.form["role"]
+            if User.query.filter_by(username=username).first():
+                flash("Username already taken.", "danger")
+                return redirect(url_for("user_new"))
+            if User.query.filter_by(email=email).first():
+                flash("Email already registered.", "danger")
+                return redirect(url_for("user_new"))
+            user = User(username=username, email=email, role=role)
+            user.set_password(password)
+            db.session.add(user)
+            db.session.commit()
+            flash("User created.", "success")
+            return redirect(url_for("users"))
+        return render_template("user_form.html", edit_user=None, roles=["admin", "user"])
+
+    @app.route("/user/<int:id>/edit", methods=["GET", "POST"])
+    @login_required
+    def user_edit(id):
+        if not current_user.is_admin:
+            abort(403)
+        user = db.session.get(User, id) or abort(404)
+        if request.method == "POST":
+            user.username = request.form["username"].strip()
+            user.email = request.form["email"].strip()
+            user.role = request.form["role"]
+            password = request.form.get("password", "").strip()
+            if password:
+                user.set_password(password)
+            db.session.commit()
+            flash("User updated.", "success")
+            return redirect(url_for("users"))
+        return render_template("user_form.html", edit_user=user, roles=["admin", "user"])
+
+    @app.route("/user/<int:id>/delete", methods=["POST"])
+    @login_required
+    def user_delete(id):
+        if not current_user.is_admin:
+            abort(403)
+        user = db.session.get(User, id) or abort(404)
+        if user.id == current_user.id:
+            flash("Cannot delete your own account.", "danger")
+            return redirect(url_for("users"))
+        if user.requirements.count() > 0:
+            flash("Cannot delete a user that has requirements. Reassign them first.", "danger")
+            return redirect(url_for("users"))
+        db.session.delete(user)
+        db.session.commit()
+        flash("User deleted.", "info")
+        return redirect(url_for("users"))
+
+    @app.route("/password", methods=["GET", "POST"])
+    @login_required
+    def change_password():
+        if request.method == "POST":
+            current_pw = request.form["current_password"]
+            new_pw = request.form["new_password"]
+            if not current_user.check_password(current_pw):
+                flash("Current password is incorrect.", "danger")
+                return redirect(url_for("change_password"))
+            current_user.set_password(new_pw)
+            db.session.commit()
+            flash("Password changed.", "success")
+            return redirect(url_for("index"))
+        return render_template("change_password.html")
+
+    # -- Projects -----------------------------------------------------------
+
+    @app.route("/projects")
+    @login_required
+    def projects():
+        all_projects = Project.query.order_by(Project.name).all()
+        return render_template("projects.html", projects=all_projects)
+
+    @app.route("/project/new", methods=["GET", "POST"])
+    @login_required
+    def project_new():
+        if request.method == "POST":
+            name = request.form["name"].strip()
+            if Project.query.filter_by(name=name).first():
+                flash("Project name already exists.", "danger")
+                return redirect(url_for("project_new"))
+            proj = Project(
+                name=name,
+                description=request.form["description"].strip(),
+            )
+            db.session.add(proj)
+            db.session.commit()
+            flash("Project created.", "success")
+            return redirect(url_for("project_view", id=proj.id))
+        return render_template("project_form.html", project=None)
+
+    @app.route("/project/<int:id>")
+    @login_required
+    def project_view(id):
+        proj = db.session.get(Project, id) or abort(404)
+        page = request.args.get("page", 1, type=int)
+        pagination = proj.requirements.order_by(
+            Requirement.updated_at.desc()
+        ).paginate(page=page, per_page=ITEMS_PER_PAGE, error_out=False)
+        return render_template(
+            "project.html",
+            project=proj,
+            requirements=pagination.items,
+            pagination=pagination,
+        )
+
+    @app.route("/project/<int:id>/edit", methods=["GET", "POST"])
+    @login_required
+    def project_edit(id):
+        if not current_user.is_admin:
+            abort(403)
+        proj = db.session.get(Project, id) or abort(404)
+        if request.method == "POST":
+            new_name = request.form["name"].strip()
+            existing = Project.query.filter_by(name=new_name).first()
+            if existing and existing.id != proj.id:
+                flash("Project name already exists.", "danger")
+                return redirect(url_for("project_edit", id=proj.id))
+            proj.name = new_name
+            proj.description = request.form["description"].strip()
+            db.session.commit()
+            flash("Project updated.", "success")
+            return redirect(url_for("project_view", id=proj.id))
+        return render_template("project_form.html", project=proj)
+
+    @app.route("/project/<int:id>/delete", methods=["POST"])
+    @login_required
+    def project_delete(id):
+        if not current_user.is_admin:
+            abort(403)
+        proj = db.session.get(Project, id) or abort(404)
+        if proj.requirements.count() > 0:
+            flash("Cannot delete a project that has requirements.", "danger")
+            return redirect(url_for("project_view", id=proj.id))
+        db.session.delete(proj)
+        db.session.commit()
+        flash("Project deleted.", "info")
+        return redirect(url_for("projects"))
 
 
 # ---------------------------------------------------------------------------

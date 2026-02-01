@@ -34,6 +34,15 @@
                 {{ requirement.category_ref.name if requirement.category_ref else '—' }}
             </div>
             <div class="col-md-3">
+                <strong>Project</strong><br>
+                {% if requirement.project_ref %}
+                <a href="{{ url_for('project_view', id=requirement.project_ref.id) }}">{{ requirement.project_ref.name }}</a>
+                {% else %}—{% endif %}
+            </div>
+        </div>
+
+        <div class="row mb-3">
+            <div class="col-md-3">
                 <strong>Author</strong><br>
                 {{ requirement.author.username }}
             </div>

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if project else 'New' }} Project{% endblock %}
+{% block content %}
+<div class="mb-3">
+    {% if project %}
+    <a href="{{ url_for('project_view', id=project.id) }}">&larr; Back to project</a>
+    {% else %}
+    <a href="{{ url_for('projects') }}">&larr; Back to projects</a>
+    {% endif %}
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <h3>{{ 'Edit' if project else 'New' }} Project</h3>
+        <form method="POST">
+            <div class="mb-3">
+                <label for="name" class="form-label">Name</label>
+                <input type="text" class="form-control" id="name" name="name"
+                       value="{{ project.name if project else '' }}" required>
+            </div>
+            <div class="mb-3">
+                <label for="description" class="form-label">Description</label>
+                <textarea class="form-control" id="description" name="description"
+                          rows="4">{{ project.description if project else '' }}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">{{ 'Update' if project else 'Create' }}</button>
+            {% if project %}
+            <a href="{{ url_for('project_view', id=project.id) }}" class="btn btn-outline-secondary">Cancel</a>
+            {% else %}
+            <a href="{{ url_for('projects') }}" class="btn btn-outline-secondary">Cancel</a>
+            {% endif %}
+        </form>
+    </div>
+</div>
+{% endblock %}
