@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if category else 'New' }} Category{% endblock %}
+{% block content %}
+<div class="mb-3">
+    <a href="{{ url_for('categories') }}">&larr; Back to categories</a>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <h3>{{ 'Edit' if category else 'New' }} Category</h3>
+        <form method="POST">
+            <div class="mb-3">
+                <label for="name" class="form-label">Name</label>
+                <input type="text" class="form-control" id="name" name="name"
+                       value="{{ category.name if category else '' }}" required autofocus>
+            </div>
+            <button type="submit" class="btn btn-primary">{{ 'Update' if category else 'Create' }}</button>
+            <a href="{{ url_for('categories') }}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

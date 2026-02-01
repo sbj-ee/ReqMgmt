@@ -426,6 +426,64 @@ def register_routes(app):
             return redirect(url_for("index"))
         return render_template("change_password.html")
 
+    # -- Categories (admin) -------------------------------------------------
+
+    @app.route("/categories")
+    @login_required
+    def categories():
+        if not current_user.is_admin:
+            abort(403)
+        all_categories = Category.query.order_by(Category.name).all()
+        return render_template("categories.html", categories=all_categories)
+
+    @app.route("/category/new", methods=["GET", "POST"])
+    @login_required
+    def category_new():
+        if not current_user.is_admin:
+            abort(403)
+        if request.method == "POST":
+            name = request.form["name"].strip()
+            if Category.query.filter_by(name=name).first():
+                flash("Category already exists.", "danger")
+                return redirect(url_for("category_new"))
+            db.session.add(Category(name=name))
+            db.session.commit()
+            flash("Category created.", "success")
+            return redirect(url_for("categories"))
+        return render_template("category_form.html", category=None)
+
+    @app.route("/category/<int:id>/edit", methods=["GET", "POST"])
+    @login_required
+    def category_edit(id):
+        if not current_user.is_admin:
+            abort(403)
+        cat = db.session.get(Category, id) or abort(404)
+        if request.method == "POST":
+            new_name = request.form["name"].strip()
+            existing = Category.query.filter_by(name=new_name).first()
+            if existing and existing.id != cat.id:
+                flash("Category already exists.", "danger")
+                return redirect(url_for("category_edit", id=cat.id))
+            cat.name = new_name
+            db.session.commit()
+            flash("Category updated.", "success")
+            return redirect(url_for("categories"))
+        return render_template("category_form.html", category=cat)
+
+    @app.route("/category/<int:id>/delete", methods=["POST"])
+    @login_required
+    def category_delete(id):
+        if not current_user.is_admin:
+            abort(403)
+        cat = db.session.get(Category, id) or abort(404)
+        if cat.requirements.count() > 0:
+            flash("Cannot delete a category that has requirements.", "danger")
+            return redirect(url_for("categories"))
+        db.session.delete(cat)
+        db.session.commit()
+        flash("Category deleted.", "info")
+        return redirect(url_for("categories"))
+
     # -- Projects -----------------------------------------------------------
 
     @app.route("/projects")
