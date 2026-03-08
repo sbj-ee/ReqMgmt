@@ -6,8 +6,22 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _get_secret_key():
+    key = os.environ.get("SECRET_KEY")
+    if key:
+        return key
+    key_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".secret_key")
+    if os.path.exists(key_file):
+        with open(key_file) as f:
+            return f.read().strip()
+    key = secrets.token_hex(32)
+    with open(key_file, "w") as f:
+        f.write(key)
+    return key
+
+
 class Config:
-    SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+    SECRET_KEY = _get_secret_key()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
 
