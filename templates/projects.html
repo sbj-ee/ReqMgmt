@@ -11,6 +11,7 @@
     <table class="table table-hover">
         <thead class="table-light">
             <tr>
+                <th>Key</th>
                 <th>Name</th>
                 <th>Description</th>
                 <th>Requirements</th>
@@ -20,6 +21,7 @@
         <tbody>
             {% for proj in projects %}
             <tr>
+                <td><span class="badge bg-secondary req-key">{{ proj.key }}</span></td>
                 <td><a href="{{ url_for('project_view', id=proj.id) }}">{{ proj.name }}</a></td>
                 <td>{{ proj.description[:100] ~ '...' if proj.description and proj.description|length > 100 else proj.description or '—' }}</td>
                 <td>{{ requirement_counts.get(proj.id, 0) }}</td>

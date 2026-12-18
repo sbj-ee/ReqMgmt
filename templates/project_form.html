@@ -20,6 +20,21 @@
                        value="{{ project.name if project else '' }}" required>
             </div>
             <div class="mb-3">
+                <label for="key" class="form-label">Project Key (2-12 uppercase letters/digits)</label>
+                <input type="text" class="form-control req-key" id="key" name="key"
+                       value="{{ project.key if project else '' }}"
+                       placeholder="e.g. PROJ (leave blank to auto-generate)"
+                       maxlength="12"
+                       {% if key_locked %}readonly{% endif %}>
+                <div class="form-text">
+                    {% if key_locked %}
+                    Key is locked because this project already has requirements.
+                    {% else %}
+                    Used as the stable prefix for requirement IDs (e.g. PROJ-REQ-0001).
+                    {% endif %}
+                </div>
+            </div>
+            <div class="mb-3">
                 <label for="description" class="form-label">Description</label>
                 <textarea class="form-control" id="description" name="description"
                           rows="4">{{ project.description if project else '' }}</textarea>

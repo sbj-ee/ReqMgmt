@@ -1,22 +1,47 @@
 {% extends "base.html" %}
-{% block title %}{{ requirement.title }}{% endblock %}
+{% block title %}{{ requirement.req_key }} — {{ requirement.title }}{% endblock %}
 {% block content %}
-<div class="mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3">
     <a href="{{ url_for('index') }}">&larr; Back to list</a>
+    <div>
+        <a href="{{ url_for('requirement_history', id=requirement.id) }}" class="btn btn-sm btn-outline-secondary">
+            History (rev {{ requirement.revision_number }})
+        </a>
+        {% if requirement.project_ref %}
+        <a href="{{ url_for('project_tree', id=requirement.project_ref.id) }}" class="btn btn-sm btn-outline-secondary">
+            Project Tree
+        </a>
+        {% endif %}
+    </div>
 </div>
 
-<div class="card">
+{% if requirement.is_deleted %}
+<div class="alert alert-warning d-flex justify-content-between align-items-center">
+    <div>
+        <strong>Deleted requirement.</strong>
+        Moved to Trash on {{ requirement.deleted_at.strftime('%Y-%m-%d %H:%M') if requirement.deleted_at else '—' }}
+        {% if requirement.deleted_by %}by {{ requirement.deleted_by.username }}{% endif %}.
+    </div>
+    {% if can_manage %}
+    <form method="POST" action="{{ url_for('requirement_restore', id=requirement.id) }}" class="d-inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-success">Restore</button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="card mb-3">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start mb-3">
-            <h3>{{ requirement.title }}</h3>
-            {% if current_user.is_admin or current_user.id == requirement.author_id %}
+            <div>
+                <span class="badge bg-light text-dark border req-key me-2">{{ requirement.req_key }}</span>
+                <span class="text-muted small">Revision {{ requirement.revision_number }}</span>
+                <h3 class="mt-1 mb-0">{{ requirement.title }}</h3>
+            </div>
+            {% if can_manage and not requirement.is_deleted %}
             <div>
                 <a href="{{ url_for('requirement_edit', id=requirement.id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
-                <form method="POST" action="{{ url_for('requirement_delete', id=requirement.id) }}" class="d-inline"
-                      data-confirm="Delete this requirement?">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                </form>
             </div>
             {% endif %}
         </div>
@@ -38,6 +63,7 @@
                 <strong>Project</strong><br>
                 {% if requirement.project_ref %}
                 <a href="{{ url_for('project_view', id=requirement.project_ref.id) }}">{{ requirement.project_ref.name }}</a>
+                <span class="badge bg-secondary">{{ requirement.project_ref.key }}</span>
                 {% else %}—{% endif %}
             </div>
         </div>
@@ -47,21 +73,231 @@
                 <strong>Author</strong><br>
                 {{ requirement.author.username }}
             </div>
-        </div>
-
-        <div class="row mb-3">
             <div class="col-md-3">
-                <strong>Created</strong><br>
-                {{ requirement.created_at.strftime('%Y-%m-%d %H:%M') }}
+                <strong>Parent</strong><br>
+                {% if requirement.parent %}
+                <a href="{{ url_for('requirement_view', id=requirement.parent.id) }}" class="req-key">{{ requirement.parent.req_key }}</a>
+                {{ requirement.parent.title }}
+                {% else %}—{% endif %}
             </div>
             <div class="col-md-3">
-                <strong>Updated</strong><br>
-                {{ requirement.updated_at.strftime('%Y-%m-%d %H:%M') }}
+                <strong>Approved By</strong><br>
+                {% if requirement.approved_by %}
+                {{ requirement.approved_by.username }}
+                <span class="text-muted small">({{ requirement.approved_at.strftime('%Y-%m-%d %H:%M') if requirement.approved_at else '' }})</span>
+                {% else %}—{% endif %}
+            </div>
+            <div class="col-md-3">
+                <strong>Created / Updated</strong><br>
+                <span class="small">{{ requirement.created_at.strftime('%Y-%m-%d %H:%M') }} / {{ requirement.updated_at.strftime('%Y-%m-%d %H:%M') }}</span>
             </div>
         </div>
 
         <hr>
-        <div class="mt-3" class="pre-wrap">{{ requirement.description or 'No description provided.' }}</div>
+        <div class="mt-3 pre-wrap">{{ requirement.description or 'No description provided.' }}</div>
     </div>
 </div>
+
+<!-- Workflow Transitions -->
+{% if transitions and not requirement.is_deleted %}
+<div class="card mb-3">
+    <div class="card-header"><strong>Approval Workflow</strong></div>
+    <div class="card-body">
+        <div class="d-flex flex-wrap gap-2">
+            {% for tr in transitions %}
+            <form method="POST" action="{{ url_for('requirement_transition', id=requirement.id) }}" class="d-flex gap-1 align-items-center">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="target_status" value="{{ tr.target }}">
+                <input type="text" class="form-control form-control-sm" name="change_rationale" placeholder="Optional rationale..." style="max-width: 200px;">
+                <button type="submit" class="btn btn-sm btn-{{ tr.style }}">{{ tr.label }}</button>
+            </form>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Child Requirements -->
+{% if children or (requirement.project_ref and not requirement.is_deleted) %}
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>Child Requirements ({{ children|length }})</strong>
+        {% if requirement.project_ref and not requirement.is_deleted %}
+        <a href="{{ url_for('requirement_new', project_id=requirement.project_id, parent_id=requirement.id) }}" class="btn btn-sm btn-outline-primary">+ Add Child</a>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% if children %}
+        <ul class="list-group list-group-flush">
+            {% for child in children %}
+            <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                <div>
+                    <a href="{{ url_for('requirement_view', id=child.id) }}" class="req-key me-2">{{ child.req_key }}</a>
+                    <a href="{{ url_for('requirement_view', id=child.id) }}">{{ child.title }}</a>
+                </div>
+                <span class="badge badge-status-{{ child.status | replace(' ', '-') }}">{{ child.status }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted mb-0">No child requirements.</p>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<!-- Traceability Links -->
+<div class="card mb-3">
+    <div class="card-header"><strong>Traceability Links</strong></div>
+    <div class="card-body">
+        <h6>Outgoing Links ({{ outgoing_links|length }})</h6>
+        {% if outgoing_links %}
+        <div class="table-responsive mb-3">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>Relationship</th>
+                        <th>Target</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for link in outgoing_links %}
+                    <tr>
+                        <td><span class="badge bg-info text-dark">{{ link_type_labels.get(link.link_type, link.link_type) }}</span></td>
+                        <td>
+                            <a href="{{ url_for('requirement_view', id=link.target.id) }}" class="req-key">{{ link.target.req_key }}</a>
+                            {{ link.target.title }}
+                        </td>
+                        <td>
+                            {% if link.is_suspect %}
+                            <span class="badge bg-warning text-dark">Suspect</span>
+                            <span class="small text-muted">{{ link.suspect_reason or '' }}</span>
+                            {% else %}
+                            <span class="badge bg-light text-dark border">Clean</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-nowrap">
+                            {% if link.is_suspect and (current_user.is_admin or current_user.id == requirement.author_id or current_user.id == link.target.author_id) %}
+                            <form method="POST" action="{{ url_for('requirement_link_clear_suspect', link_id=link.id) }}" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ url_for('requirement_view', id=requirement.id) }}">
+                                <button type="submit" class="btn btn-sm btn-outline-success">Mark Reviewed</button>
+                            </form>
+                            {% endif %}
+                            {% if current_user.is_admin or current_user.id == requirement.author_id or current_user.id == link.target.author_id %}
+                            <form method="POST" action="{{ url_for('requirement_link_delete', link_id=link.id) }}" class="d-inline" data-confirm="Remove this trace link?">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ url_for('requirement_view', id=requirement.id) }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-muted small">No outgoing trace links.</p>
+        {% endif %}
+
+        <h6>Incoming Links ({{ incoming_links|length }})</h6>
+        {% if incoming_links %}
+        <div class="table-responsive mb-3">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>Source</th>
+                        <th>Relationship</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for link in incoming_links %}
+                    <tr>
+                        <td>
+                            <a href="{{ url_for('requirement_view', id=link.source.id) }}" class="req-key">{{ link.source.req_key }}</a>
+                            {{ link.source.title }}
+                        </td>
+                        <td><span class="badge bg-info text-dark">{{ link_type_labels.get(link.link_type, link.link_type) }}</span></td>
+                        <td>
+                            {% if link.is_suspect %}
+                            <span class="badge bg-warning text-dark">Suspect</span>
+                            <span class="small text-muted">{{ link.suspect_reason or '' }}</span>
+                            {% else %}
+                            <span class="badge bg-light text-dark border">Clean</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-nowrap">
+                            {% if link.is_suspect and (current_user.is_admin or current_user.id == requirement.author_id or current_user.id == link.source.author_id) %}
+                            <form method="POST" action="{{ url_for('requirement_link_clear_suspect', link_id=link.id) }}" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ url_for('requirement_view', id=requirement.id) }}">
+                                <button type="submit" class="btn btn-sm btn-outline-success">Mark Reviewed</button>
+                            </form>
+                            {% endif %}
+                            {% if current_user.is_admin or current_user.id == requirement.author_id or current_user.id == link.source.author_id %}
+                            <form method="POST" action="{{ url_for('requirement_link_delete', link_id=link.id) }}" class="d-inline" data-confirm="Remove this trace link?">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ url_for('requirement_view', id=requirement.id) }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-muted small">No incoming trace links.</p>
+        {% endif %}
+
+        {% if can_manage and not requirement.is_deleted and link_candidates %}
+        <hr>
+        <form method="POST" action="{{ url_for('requirement_link_add', id=requirement.id) }}" class="row g-2 align-items-end">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="col-md-3">
+                <label class="form-label small">Link Type</label>
+                <select class="form-select form-select-sm" name="link_type" required>
+                    {% for lt_val, lt_label in link_types %}
+                    <option value="{{ lt_val }}">{{ lt_label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-7">
+                <label class="form-label small">Target Requirement</label>
+                <select class="form-select form-select-sm" name="target_id" required>
+                    <option value="">Select target...</option>
+                    {% for cand in link_candidates %}
+                    <option value="{{ cand.id }}">{{ cand.req_key }} — {{ cand.title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-sm btn-outline-primary w-100">Add Link</button>
+            </div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Soft Delete -->
+{% if can_manage and not requirement.is_deleted %}
+<div class="card border-danger">
+    <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="small text-muted">
+            Soft-deleting moves this requirement to Trash while preserving its full revision history.
+        </div>
+        <form method="POST" action="{{ url_for('requirement_delete', id=requirement.id) }}" class="d-flex gap-2 align-items-center" data-confirm="Move this requirement to Trash?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="text" class="form-control form-control-sm" name="change_rationale" placeholder="Deletion reason (optional)..." style="max-width: 220px;">
+            <button type="submit" class="btn btn-sm btn-outline-danger">Move to Trash</button>
+        </form>
+    </div>
+</div>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Hierarchy Tree — {{ project.name }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <a href="{{ url_for('project_view', id=project.id) }}">&larr; Back to {{ project.name }}</a>
+        <h2 class="mt-1">
+            <span class="badge bg-secondary req-key me-2">{{ project.key }}</span>
+            {{ project.name }} — Hierarchy Tree
+        </h2>
+    </div>
+    <div>
+        <a href="{{ url_for('project_view', id=project.id) }}" class="btn btn-sm btn-outline-secondary me-1">Flat List</a>
+        <a href="{{ url_for('requirement_new', project_id=project.id) }}" class="btn btn-sm btn-primary">New Requirement</a>
+    </div>
+</div>
+
+{% if tree_nodes %}
+<div class="list-group">
+    {% for req, depth in tree_nodes %}
+    {% set sc = suspect_counts.get(req.id, 0) %}
+    <div class="list-group-item d-flex justify-content-between align-items-center" style="padding-left: {{ 1 + depth * 1.75 }}rem;">
+        <div class="{{ 'tree-row ps-2' if depth > 0 }}">
+            <a href="{{ url_for('requirement_view', id=req.id) }}" class="req-key text-decoration-none me-2">{{ req.req_key }}</a>
+            <a href="{{ url_for('requirement_view', id=req.id) }}" class="fw-medium">{{ req.title }}</a>
+            {% if sc > 0 %}
+            <span class="badge bg-warning text-dark ms-1">Suspect ({{ sc }})</span>
+            {% endif %}
+        </div>
+        <div class="d-flex align-items-center gap-2 text-nowrap">
+            <span class="badge badge-priority-{{ req.priority }}">{{ req.priority }}</span>
+            <span class="badge badge-status-{{ req.status | replace(' ', '-') }}">{{ req.status }}</span>
+            <a href="{{ url_for('requirement_new', project_id=project.id, parent_id=req.id) }}" class="btn btn-sm btn-outline-secondary">+ Child</a>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="text-center text-muted py-5">
+    <p>No requirements in this project yet.</p>
+    <a href="{{ url_for('requirement_new', project_id=project.id) }}" class="btn btn-primary">Create the first requirement</a>
+</div>
+{% endif %}
+{% endblock %}

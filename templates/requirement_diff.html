@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Diff {{ requirement.req_key }} (v{{ old_rev.revision_number }} → v{{ new_rev.revision_number }}){% endblock %}
+{% block content %}
+<div class="mb-3">
+    <a href="{{ url_for('requirement_history', id=requirement.id) }}">&larr; Back to history</a>
+    &middot;
+    <a href="{{ url_for('requirement_view', id=requirement.id) }}">{{ requirement.req_key }}</a>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>
+        Diff: <span class="req-key">{{ requirement.req_key }}</span>
+        <span class="text-muted fs-5">v{{ old_rev.revision_number }} &rarr; v{{ new_rev.revision_number }}</span>
+    </h2>
+</div>
+
+<form method="GET" action="{{ url_for('requirement_diff', id=requirement.id) }}" class="card card-body mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small">From Revision</label>
+            <select class="form-select form-select-sm" name="from_rev">
+                {% for rev in revisions %}
+                <option value="{{ rev.revision_number }}" {{ 'selected' if rev.revision_number == old_rev.revision_number }}>
+                    v{{ rev.revision_number }} ({{ rev.action }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">To Revision</label>
+            <select class="form-select form-select-sm" name="to_rev">
+                {% for rev in revisions %}
+                <option value="{{ rev.revision_number }}" {{ 'selected' if rev.revision_number == new_rev.revision_number }}>
+                    v{{ rev.revision_number }} ({{ rev.action }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <button type="submit" class="btn btn-sm btn-primary">Compare</button>
+        </div>
+    </div>
+</form>
+
+<div class="card mb-3">
+    <div class="card-header"><strong>Field Changes</strong></div>
+    <div class="table-responsive">
+        <table class="table table-sm mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 15%">Field</th>
+                    <th style="width: 42.5%">v{{ old_rev.revision_number }} ({{ old_rev.created_at.strftime('%Y-%m-%d %H:%M') }})</th>
+                    <th style="width: 42.5%">v{{ new_rev.revision_number }} ({{ new_rev.created_at.strftime('%Y-%m-%d %H:%M') }})</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for f in diff.field_diffs %}
+                <tr>
+                    <td><strong>{{ f.field }}</strong></td>
+                    <td class="{{ 'diff-del' if f.changed }}">{{ f.before }}</td>
+                    <td class="{{ 'diff-ins' if f.changed }}">{{ f.after }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><strong>Description Diff</strong></div>
+    {% if diff.description_changed %}
+    <div class="table-responsive">
+        <table class="table table-sm table-bordered mb-0 diff-table">
+            <thead class="table-light">
+                <tr>
+                    <th class="diff-lineno">#</th>
+                    <th style="width: 46%">v{{ old_rev.revision_number }}</th>
+                    <th class="diff-lineno">#</th>
+                    <th style="width: 46%">v{{ new_rev.revision_number }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for line in diff.description_lines %}
+                <tr>
+                    <td class="diff-lineno">{{ line.old_no if line.old_no is not none else '' }}</td>
+                    <td class="{{ 'diff-del' if line.kind in ('delete', 'replace') and line.old_no is not none }}">{{ line.old_text }}</td>
+                    <td class="diff-lineno">{{ line.new_no if line.new_no is not none else '' }}</td>
+                    <td class="{{ 'diff-ins' if line.kind in ('insert', 'replace') and line.new_no is not none }}">{{ line.new_text }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="card-body text-muted small">No changes to description between v{{ old_rev.revision_number }} and v{{ new_rev.revision_number }}.</div>
+    {% endif %}
+</div>
+{% endblock %}

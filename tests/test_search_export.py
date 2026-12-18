@@ -78,7 +78,7 @@ class TestLikeEscaping(Base):
     def test_export_respects_literal_wildcards(self):
         self.seed()
         rows = parse_csv(self.client.get("/export", query_string={"q": "snake_case"}))
-        assert [r[1] for r in rows[1:]] == ["snake_case name"]
+        assert [r[2] for r in rows[1:]] == ["snake_case name"]
 
     def test_escape_like_unit(self):
         from app import escape_like
@@ -98,7 +98,7 @@ class TestCsvExport(Base):
         self.db.add_requirement("  =spaced")
         self.db.add_requirement("Safe title", description="-starts with dash")
         rows = parse_csv(self.client.get("/export"))
-        titles = {r[1] for r in rows[1:]}
+        titles = {r[2] for r in rows[1:]}
         assert "'=HYPERLINK(\"http://evil.example\",\"x\")" in titles
         assert "'+cmd|'/c calc'!A0" in titles
         assert "'-1+2" in titles
@@ -107,8 +107,8 @@ class TestCsvExport(Base):
         assert "'\rCarriage" in titles
         assert "'  =spaced" in titles
         assert "Safe title" in titles
-        safe_row = [r for r in rows[1:] if r[1] == "Safe title"][0]
-        assert safe_row[2] == "'-starts with dash"
+        safe_row = [r for r in rows[1:] if r[2] == "Safe title"][0]
+        assert safe_row[3] == "'-starts with dash"
 
     def test_csv_safe_unit(self):
         from app import csv_safe
@@ -128,19 +128,19 @@ class TestCsvExport(Base):
             db.session.commit()
             p1_id, p2_id = p1.id, p2.id
             sec = Category.query.filter_by(name="Security").first().id
-        self.db.add_requirement("Alpha high", project_id=p1_id, priority="High", status="Active", category_id=sec)
+        self.db.add_requirement("Alpha high", project_id=p1_id, priority="High", status="Approved", category_id=sec)
         self.db.add_requirement("Beta low", project_id=p2_id, priority="Low", status="Draft")
         self.db.add_requirement("Gamma high", project_id=p1_id, priority="High", status="Draft")
 
         def exported(**params):
             rows = parse_csv(self.client.get("/export", query_string=params))
-            assert rows[0][0] == "ID"
-            return sorted(r[1] for r in rows[1:])
+            assert rows[0][0] == "Req Key"
+            return sorted(r[2] for r in rows[1:])
 
         assert exported() == ["Alpha high", "Beta low", "Gamma high"]
         assert exported(priority="High") == ["Alpha high", "Gamma high"]
         assert exported(status="Draft") == ["Beta low", "Gamma high"]
-        assert exported(project=p1_id, status="Active") == ["Alpha high"]
+        assert exported(project=p1_id, status="Approved") == ["Alpha high"]
         assert exported(category=sec) == ["Alpha high"]
         assert exported(q="beta") == ["Beta low"]
         assert exported(project=p2_id, priority="High") == []
@@ -153,9 +153,9 @@ class TestCsvExport(Base):
             pid = p.id
         self.db.add_requirement("With project", project_id=pid, author="bob")
         rows = parse_csv(self.client.get("/export"))
-        row = [r for r in rows[1:] if r[1] == "With project"][0]
-        assert row[3] == "Names Project"
-        assert row[7] == "bob"
+        row = [r for r in rows[1:] if r[2] == "With project"][0]
+        assert row[4] == "Names Project"
+        assert row[8] == "bob"
 
     def test_export_requires_login(self):
         assert self.app.test_client().get("/export").status_code == 302

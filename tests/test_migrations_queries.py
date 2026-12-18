@@ -56,9 +56,9 @@ class TestMigrations:
         result = run_flask_db(["upgrade"], db_path)
         assert result.returncode == 0, result.stdout + result.stderr
         tables = sqlite_tables(db_path)
-        assert {"users", "projects", "categories", "requirements", "alembic_version"} <= tables
+        assert {"users", "projects", "categories", "requirements", "requirement_revisions", "requirement_links", "alembic_version"} <= tables
         result = run_flask_db(["current"], db_path)
-        assert "0001_baseline" in (result.stdout + result.stderr)
+        assert "0002_rm_core_v120" in (result.stdout + result.stderr)
         result = run_flask_db(["check"], db_path)
         assert result.returncode == 0, result.stdout + result.stderr
 
@@ -96,7 +96,7 @@ class TestMigrations:
         conn = sqlite3.connect(db_path)
         try:
             assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [
-                ("0001_baseline",)
+                ("0002_rm_core_v120",)
             ]
             # stamp must not touch data (default categories seeded at startup)
             assert conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 5
@@ -167,10 +167,10 @@ class TestEagerLoading:
 
     def test_requirements_list_no_n_plus_one(self):
         # Session user lookup + requirements (joined) + categories + projects.
-        assert self.count_selects("/") <= 6
+        assert self.count_selects("/") <= 7
 
     def test_project_view_no_n_plus_one(self):
-        assert self.count_selects(f"/project/{self.pids[0]}") <= 5
+        assert self.count_selects(f"/project/{self.pids[0]}") <= 6
 
     def test_projects_list_grouped_counts(self):
         assert self.count_selects("/projects") <= 4

@@ -5,10 +5,16 @@ body { background-color: #f8f9fa; }
 .badge-priority-Medium { background-color: #ffc107; color: #000; }
 .badge-priority-Low { background-color: #198754; }
 .badge-status-Draft { background-color: #6c757d; }
-.badge-status-Active { background-color: #0d6efd; }
 .badge-status-In-Review { background-color: #6f42c1; }
 .badge-status-Approved { background-color: #198754; }
-.badge-status-Deprecated { background-color: #dc3545; }
+.badge-status-Rejected { background-color: #dc3545; }
+.badge-status-Obsolete { background-color: #343a40; }
+.req-key { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; font-weight: 600; }
 .pre-wrap { white-space: pre-wrap; }
 .app-footer { border-top: 1px solid #dee2e6; }
 .app-version { font-variant-numeric: tabular-nums; }
+.diff-table td, .diff-table th { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.85rem; white-space: pre-wrap; word-break: break-word; }
+.diff-del { background-color: #f8d7da; }
+.diff-ins { background-color: #d1e7dd; }
+.diff-lineno { width: 3.5rem; color: #6c757d; text-align: right; user-select: none; }
+.tree-row { border-left: 2px solid #dee2e6; }

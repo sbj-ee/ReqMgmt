@@ -11,58 +11,104 @@
 
 <div class="card">
     <div class="card-body">
-        <h3>{{ 'Edit' if requirement else 'New' }} Requirement</h3>
+        <h3>
+            {{ 'Edit' if requirement else 'New' }} Requirement
+            {% if requirement %}<span class="badge bg-light text-dark border req-key ms-2">{{ requirement.req_key }}</span>{% endif %}
+        </h3>
+
+        {% if requirement and requirement.status == 'Approved' %}
+        <div class="alert alert-warning small">
+            This requirement is currently <strong>Approved</strong>. Changing its title, description, priority, category, or parent will automatically move it back to <strong>Draft</strong> for re-review.
+        </div>
+        {% endif %}
+
+        {% set form_title = submitted.title if submitted is not none else (requirement.title if requirement else '') %}
+        {% set form_desc = submitted.description if submitted is not none else (requirement.description if requirement else '') %}
+        {% set form_cat = submitted.category_id if submitted is not none else (requirement.category_id if requirement else None) %}
+        {% set form_proj = submitted.project_id if submitted is not none else (requirement.project_id if requirement else None) %}
+        {% set form_parent = submitted.parent_id if submitted is not none else (requirement.parent_id if requirement else None) %}
+        {% set form_sort = submitted.sort_order if submitted is not none else (requirement.sort_order if requirement else 0) %}
+        {% set form_prio = submitted.priority if submitted is not none else (requirement.priority if requirement else 'Medium') %}
+        {% set form_status = submitted.status if submitted is not none else (requirement.status if requirement else 'Draft') %}
+        {% set form_rationale = submitted.change_rationale if submitted is not none else '' %}
+
         <form method="POST">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="mb-3">
                 <label for="title" class="form-label">Title</label>
                 <input type="text" class="form-control" id="title" name="title"
-                       value="{{ submitted.title if submitted else (requirement.title if requirement else '') }}" required>
+                       value="{{ form_title }}" maxlength="200" required>
             </div>
             <div class="mb-3">
                 <label for="description" class="form-label">Description</label>
-                <textarea class="form-control" id="description" name="description"
-                          rows="6">{{ submitted.description if submitted else (requirement.description if requirement else '') }}</textarea>
+                <textarea class="form-control" id="description" name="description" rows="6">{{ form_desc or '' }}</textarea>
             </div>
-            <div class="row">
-                <div class="col-md-3 mb-3">
+            <div class="row mb-3">
+                <div class="col-md-4">
                     <label for="project_id" class="form-label">Project</label>
+                    {% if requirement %}
+                    <input type="text" class="form-control" value="{{ requirement.project_ref.name if requirement.project_ref else 'None' }}" disabled>
+                    <div class="form-text">Project is locked after creation to preserve stable IDs.</div>
+                    {% else %}
                     <select class="form-select" id="project_id" name="project_id">
-                        <option value="">— None —</option>
+                        <option value="">None (GEN)</option>
                         {% for proj in projects %}
-                        <option value="{{ proj.id }}"
-                            {{ 'selected' if (submitted.project_id if submitted else (requirement.project_id if requirement else none)) == proj.id }}>{{ proj.name }}</option>
+                        <option value="{{ proj.id }}" {{ 'selected' if form_proj == proj.id }}>{{ proj.name }} ({{ proj.key }})</option>
                         {% endfor %}
                     </select>
+                    {% endif %}
                 </div>
-                <div class="col-md-3 mb-3">
+                <div class="col-md-4">
                     <label for="category_id" class="form-label">Category</label>
                     <select class="form-select" id="category_id" name="category_id">
-                        <option value="">— Select —</option>
+                        <option value="">None</option>
                         {% for c in categories %}
-                        <option value="{{ c.id }}"
-                            {{ 'selected' if (submitted.category_id if submitted else (requirement.category_id if requirement else none)) == c.id }}>{{ c.name }}</option>
+                        <option value="{{ c.id }}" {{ 'selected' if form_cat == c.id }}>{{ c.name }}</option>
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-3 mb-3">
+                <div class="col-md-4">
                     <label for="priority" class="form-label">Priority</label>
-                    <select class="form-select" id="priority" name="priority" required>
+                    <select class="form-select" id="priority" name="priority">
                         {% for p in priorities %}
-                        <option value="{{ p }}"
-                            {{ 'selected' if (submitted.priority if submitted else (requirement.priority if requirement else 'Medium')) == p }}>{{ p }}</option>
+                        <option value="{{ p }}" {{ 'selected' if form_prio == p }}>{{ p }}</option>
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-3 mb-3">
+            </div>
+            <div class="row mb-3">
+                <div class="col-md-5">
+                    <label for="parent_id" class="form-label">Parent Requirement (optional)</label>
+                    <select class="form-select" id="parent_id" name="parent_id">
+                        <option value="">None (top-level)</option>
+                        {% for cand in parent_candidates %}
+                        <option value="{{ cand.id }}" {{ 'selected' if form_parent == cand.id }}>{{ cand.req_key }} — {{ cand.title }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="form-text">Parent must belong to the same project.</div>
+                </div>
+                <div class="col-md-3">
+                    <label for="sort_order" class="form-label">Tree Sort Order</label>
+                    <input type="number" class="form-control" id="sort_order" name="sort_order" value="{{ form_sort }}">
+                </div>
+                <div class="col-md-4">
                     <label for="status" class="form-label">Status</label>
-                    <select class="form-select" id="status" name="status" required>
+                    {% if requirement %}
+                    <input type="text" class="form-control" value="{{ requirement.status }}" disabled>
+                    <div class="form-text">Use workflow buttons on the detail page to change status.</div>
+                    {% else %}
+                    <select class="form-select" id="status" name="status">
                         {% for s in statuses %}
-                        <option value="{{ s }}"
-                            {{ 'selected' if (submitted.status if submitted else (requirement.status if requirement else 'Draft')) == s }}>{{ s }}</option>
+                        <option value="{{ s }}" {{ 'selected' if form_status == s }}>{{ s }}</option>
                         {% endfor %}
                     </select>
+                    {% endif %}
                 </div>
+            </div>
+            <div class="mb-3">
+                <label for="change_rationale" class="form-label">Change Rationale (optional)</label>
+                <input type="text" class="form-control" id="change_rationale" name="change_rationale"
+                       value="{{ form_rationale }}" placeholder="Why is this requirement being created or updated?">
             </div>
             <button type="submit" class="btn btn-primary">{{ 'Update' if requirement else 'Create' }}</button>
             {% if requirement %}

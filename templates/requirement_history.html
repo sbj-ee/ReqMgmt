@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}History — {{ requirement.req_key }}{% endblock %}
+{% block content %}
+<div class="mb-3">
+    <a href="{{ url_for('requirement_view', id=requirement.id) }}">&larr; Back to {{ requirement.req_key }}</a>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h2>Revision History</h2>
+        <span class="badge bg-light text-dark border req-key me-2">{{ requirement.req_key }}</span>
+        <span class="text-muted">{{ requirement.title }}</span>
+    </div>
+</div>
+
+{% if revisions|length >= 2 %}
+<form method="GET" action="{{ url_for('requirement_diff', id=requirement.id) }}" class="card card-body mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small">From Revision</label>
+            <select class="form-select form-select-sm" name="from_rev">
+                {% for rev in revisions %}
+                <option value="{{ rev.revision_number }}" {{ 'selected' if loop.index == 2 }}>
+                    rev {{ rev.revision_number }} ({{ rev.action }} — {{ rev.created_at.strftime('%Y-%m-%d %H:%M') }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">To Revision</label>
+            <select class="form-select form-select-sm" name="to_rev">
+                {% for rev in revisions %}
+                <option value="{{ rev.revision_number }}" {{ 'selected' if loop.first }}>
+                    rev {{ rev.revision_number }} ({{ rev.action }} — {{ rev.created_at.strftime('%Y-%m-%d %H:%M') }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <button type="submit" class="btn btn-sm btn-primary">Compare Revisions</button>
+        </div>
+    </div>
+</form>
+{% endif %}
+
+{% if revisions %}
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead class="table-light">
+            <tr>
+                <th>Rev</th>
+                <th>Action</th>
+                <th>Status</th>
+                <th>Title</th>
+                <th>Changed By</th>
+                <th>Timestamp</th>
+                <th>Rationale</th>
+                <th>Diff</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for rev in revisions %}
+            <tr>
+                <td class="req-key">v{{ rev.revision_number }}</td>
+                <td><span class="badge bg-secondary">{{ rev.action }}</span></td>
+                <td><span class="badge badge-status-{{ (rev.status or 'Draft') | replace(' ', '-') }}">{{ rev.status or '—' }}</span></td>
+                <td>{{ rev.title }}</td>
+                <td>{{ rev.changed_by.username if rev.changed_by else '—' }}</td>
+                <td class="text-nowrap small">{{ rev.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td class="small">{{ rev.change_rationale or '—' }}</td>
+                <td>
+                    {% if not loop.last %}
+                    {% set prev_rev = revisions[loop.index] %}
+                    <a href="{{ url_for('requirement_diff', id=requirement.id, from_rev=prev_rev.revision_number, to_rev=rev.revision_number) }}" class="btn btn-sm btn-outline-secondary">vs v{{ prev_rev.revision_number }}</a>
+                    {% else %}
+                    <span class="text-muted small">Initial</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="text-center text-muted py-4">No revisions recorded yet.</div>
+{% endif %}
+{% endblock %}

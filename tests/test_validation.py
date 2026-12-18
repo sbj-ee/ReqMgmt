@@ -97,10 +97,10 @@ class TestRequirementValidation(Base):
         assert self.db.count(Requirement, title="Original", priority="Low") == 1
         resp = self.client.post(
             f"/requirement/{req_id}/edit",
-            data={"title": "Changed", "priority": "High", "status": "Approved"},
+            data={"title": "Changed", "priority": "High", "status": "In Review"},
         )
         assert resp.status_code == 302
-        assert self.db.count(Requirement, title="Changed", priority="High", status="Approved") == 1
+        assert self.db.count(Requirement, title="Changed", priority="High", status="In Review") == 1
 
     def test_invalid_submission_redisplays_input(self):
         resp = self.client.post(

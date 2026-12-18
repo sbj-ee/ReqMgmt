@@ -159,7 +159,7 @@ class TestCsrfEnforcement:
         req_id = self.db.add_requirement("Owned", author="admin")
         client = self._admin_client()
         for path, data in [
-            (f"/requirement/{req_id}/edit", {"title": "Changed", "priority": "Low", "status": "Active"}),
+            (f"/requirement/{req_id}/edit", {"title": "Changed", "priority": "Low", "status": "In Review"}),
             (f"/requirement/{req_id}/delete", {}),
             (f"/user/{self.ids['bob']}/edit", {"username": "bob", "email": "bob@example.com", "role": "user"}),
             (f"/user/{self.ids['bob']}/delete", {}),
@@ -168,7 +168,7 @@ class TestCsrfEnforcement:
         assert self.db.count(__import__("helpers").Requirement, title="Owned") == 1
         assert self.db.get_user("bob") is not None
         assert client.post(f"/requirement/{req_id}/delete", data={}).status_code == 302
-        assert self.db.count(__import__("helpers").Requirement, title="Owned") == 0
+        assert self.db.count(__import__("helpers").Requirement, title="Owned", is_deleted=False) == 0
 
     def test_rendered_forms_include_token(self):
         client = self._admin_client()

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Suspect Traceability Links{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>Suspect Traceability Links</h2>
+    <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">Back to Requirements</a>
+</div>
+
+{% if links %}
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead class="table-light">
+            <tr>
+                <th>Source</th>
+                <th>Relationship</th>
+                <th>Target</th>
+                <th>Reason</th>
+                <th>Flagged At</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for link in links %}
+            <tr>
+                <td>
+                    <a href="{{ url_for('requirement_view', id=link.source.id) }}" class="req-key">{{ link.source.req_key }}</a>
+                    <div class="small text-muted">{{ link.source.title }}</div>
+                </td>
+                <td><span class="badge bg-info text-dark">{{ link_type_labels.get(link.link_type, link.link_type) }}</span></td>
+                <td>
+                    <a href="{{ url_for('requirement_view', id=link.target.id) }}" class="req-key">{{ link.target.req_key }}</a>
+                    <div class="small text-muted">{{ link.target.title }}</div>
+                </td>
+                <td class="small">{{ link.suspect_reason or 'Linked requirement updated' }}</td>
+                <td class="small text-nowrap">{{ link.suspect_at.strftime('%Y-%m-%d %H:%M') if link.suspect_at else '—' }}</td>
+                <td class="text-nowrap">
+                    {% if current_user.is_admin or current_user.id == link.source.author_id or current_user.id == link.target.author_id %}
+                    <form method="POST" action="{{ url_for('requirement_link_clear_suspect', link_id=link.id) }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="next" value="{{ url_for('suspect_links') }}">
+                        <button type="submit" class="btn btn-sm btn-success">Mark Reviewed</button>
+                    </form>
+                    {% else %}
+                    <span class="text-muted small">Author/Admin only</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="text-center text-muted py-5">
+    <p>No suspect trace links. All traceability links are clean.</p>
+</div>
+{% endif %}
+{% endblock %}
