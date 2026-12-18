@@ -4,11 +4,14 @@ A Flask web application for managing business requirements — compliance, regul
 
 ## Features
 
-- **Requirements CRUD** with title, description, priority (Critical/High/Medium/Low), and status tracking (Draft, Active, In Review, Approved, Deprecated)
+- **Stable human-readable IDs** (`PROJ-REQ-0001`) backed by unique project keys (`[A-Z0-9]{2,12}`) and per-project monotonic sequences (immutable once assigned, searchable, and sortable)
+- **Revision history, diff, and soft delete** — automatic revision snapshots on every create, edit, workflow transition, soft delete, and restore, with optional change rationale, side-by-side HTML-escaped diffs, and a Trash view with Restore
+- **Enforced approval workflow** (`Draft` → `In Review` → `Approved` / `Rejected` / `Obsolete`) with server-side transition and role enforcement; substantive edits to an `Approved` requirement automatically return it to `Draft` for re-review
+- **Hierarchy & traceability / suspect links** — same-project parent-child hierarchy with cycle prevention and an indented Project Hierarchy Tree view, typed trace links (`derives_from`, `refines`, `depends_on`, `conflicts_with`), automatic suspect-link flagging on content edits, and a Suspect Links review queue
 - **Project grouping** to organize requirements by initiative
 - **Category management** with defaults: Compliance, Regulatory, Business Rule, Security, Operational
-- **Search and filtering** by status, category, priority, and project
-- **CSV export** with the same filter support as the main listing (spreadsheet formula injection is neutralized)
+- **Search, filtering, and column sorting** by key, title, description, status, category, priority, project, and suspect-link status
+- **CSV export** including `Req Key`, `Parent Req Key`, `Revision`, `Approved By`, and `Suspect Links` counts (spreadsheet formula injection is neutralized)
 - **Role-based access** — the first account created through `/register` becomes the administrator; administrators create all further accounts
 - **Self-service password change** for all users
 - **Pagination** across all list views
@@ -158,7 +161,8 @@ The tests use an in-memory SQLite database and do not need MySQL/MariaDB.
 |---|---|---|
 | Create requirements | Yes | Yes |
 | Edit/delete own requirements | Yes | Yes |
-| Edit/delete any requirement | No | Yes |
+| Edit/delete/restore any requirement | No | Yes |
+| Approve / reject / obsolete / reopen requirements | No | Yes |
 | Create projects | Yes | Yes |
 | Edit/delete projects | No | Yes |
 | Manage categories | No | Yes |

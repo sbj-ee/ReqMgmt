@@ -25,7 +25,8 @@ gunicorn --bind 127.0.0.1:5003 --workers 3 wsgi:app
 
 ## Architecture
 
-- **app.py**: App factory (`create_app()`), SQLAlchemy models (User, Project, Category, Requirement), all routes
+- **app.py**: App factory (`create_app()`), SQLAlchemy models (User, Project, Category, Requirement, RequirementRevision, RequirementLink), all routes
+- **rm.py**: Pure RM domain helpers (project/requirement keys, workflow state machine, hierarchy cycle checks & tree builder, HTML-safe revision diff)
 - **config.py**: Config classes (Development/Testing/Production) with environment-based DB URIs
 - **wsgi.py**: Gunicorn entry point
 - **Templates**: Bootstrap 5 + Jinja2, all extend `base.html`
@@ -35,7 +36,9 @@ gunicorn --bind 127.0.0.1:5003 --workers 3 wsgi:app
 - **User**: Auth via Flask-Login, roles: `admin` (first registered user) and `user`
 - **Project**: Groups requirements; any user can create, admin can edit/delete
 - **Category**: Lookup table seeded with defaults (Compliance, Regulatory, Business Rule, Security, Operational); admin-managed
-- **Requirement**: Title, description, project, category, priority (Critical/High/Medium/Low), status (Draft/Active/In Review/Approved/Deprecated), linked to author
+- **Requirement**: Stable `req_key` (`PROJ-REQ-0001`), title, description, project, category, priority (Critical/High/Medium/Low), workflow status (Draft/In Review/Approved/Rejected/Obsolete), hierarchy (`parent_id`, `sort_order`), soft-delete fields, approval metadata, linked to author
+- **RequirementRevision**: Immutable revision snapshots on create/edit/transition/delete/restore
+- **RequirementLink**: Typed traceability links (`derives_from`, `refines`, `depends_on`, `conflicts_with`) with automatic suspect flagging
 
 ### Auth & Permissions
 
