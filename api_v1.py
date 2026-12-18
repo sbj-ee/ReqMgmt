@@ -41,7 +41,6 @@ from rm import (
     validate_project_key,
 )
 
-bp = Blueprint("api", __name__)
 
 SPEC_PATH = Path(__file__).resolve().parent / "openapi.json"
 
@@ -475,6 +474,8 @@ def commit_or_conflict(message):
 
 def register_api(app, helpers):
     """Register the API blueprint. helpers exposes web-view business logic."""
+    # A fresh Blueprint per app instance, so create_app() can be called repeatedly (tests).
+    bp = Blueprint("api", __name__)
     m = _m()
     db = m.db
     Requirement = m.Requirement
@@ -1615,6 +1616,9 @@ def register_api(app, helpers):
         db.session.commit()
         return jsonify(link_json(_links_query().filter(Link.id == link.id).one()))
 
+    # Bearer-token requests to /api/v1 carry no cookies, so CSRF does not apply
+    # to them; session-authenticated writes are checked in _authenticate().
+    m.csrf.exempt(bp)
     app.register_blueprint(bp)
 
 

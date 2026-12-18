@@ -711,7 +711,6 @@ def create_app(config_name=None):
 
     # Bearer-token requests to /api/v1 carry no cookies, so CSRF does not apply
     # to them; api_v1 enforces CSRF itself for session-authenticated writes.
-    csrf.exempt(api_v1.bp)
     api_v1.register_api(app, helpers)
     api_v1.register_error_handlers(app)
     return app
