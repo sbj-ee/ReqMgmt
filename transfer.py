@@ -41,7 +41,7 @@ FIELD_ALIASES = {
     "description": "description", "text": "description", "details": "description",
     "requirement_text": "description", "body": "description",
     "category": "category", "categories": "category",
-    "priority": "priority",
+    "priority": "priority", "prio": "priority",
     "sort_order": "sort_order", "order": "sort_order", "position": "sort_order",
     "rationale": "rationale", "reason": "rationale", "change_rationale": "rationale",
     "verification_method": "verification_method", "verification": "verification_method",

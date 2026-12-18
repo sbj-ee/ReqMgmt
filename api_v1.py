@@ -113,6 +113,17 @@ def _user_ref(user):
 # Authentication
 # ---------------------------------------------------------------------------
 
+READONLY_POST_SUFFIXES = ("/import/csv/preview",)
+
+
+def _is_readonly_post(req):
+    """POST endpoints that never write (CSV preview) are allowed for read tokens."""
+    if req.method != "POST":
+        return False
+    path = req.path.rstrip("/")
+    return path.startswith("/api/v1/projects/") and path.endswith(READONLY_POST_SUFFIXES)
+
+
 def _authenticate():
     """Authenticate the current /api/v1 request and enforce scope and CSRF."""
     m = _m()
@@ -130,7 +141,11 @@ def _authenticate():
         user = m.db.session.get(m.User, row.user_id)
         if user is None:
             raise ApiError(401, "Invalid or revoked API token.")
-        if request.method not in SAFE_METHODS and row.scope != "full":
+        if (
+            request.method not in SAFE_METHODS
+            and row.scope != "full"
+            and not _is_readonly_post(request)
+        ):
             raise ApiError(403, "This API token is read-only; a full-scope token is required to make changes.")
         apitokens.touch_last_used(m.db, row)
         g.api_auth_method = "bearer"
@@ -1618,6 +1633,184 @@ def register_api(app, helpers):
 
     # Bearer-token requests to /api/v1 carry no cookies, so CSRF does not apply
     # to them; session-authenticated writes are checked in _authenticate().
+    # -- Starter templates, CSV import/export, duplicate project (v1.4.0) ------
+
+    import transfer
+
+    def _transfer_call(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except transfer.TransferError as err:
+            db.session.rollback()
+            raise ApiError(err.status, err.message, err.details or None)
+
+    def _commit_transfer(message):
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            raise ApiError(409, message)
+        except Exception:
+            db.session.rollback()
+            raise
+
+    def _csv_payload(require_template=False):
+        """Read CSV text (and options) from raw text/csv, multipart, or JSON.
+
+        Returns (csv_text, column_map, refs, template_id).
+        """
+        ctype = (request.mimetype or "").lower()
+        column_map = None
+        refs = None
+        template_id = None
+        if ctype in ("text/csv", "application/csv", "text/plain"):
+            raw = request.get_data(cache=True)
+            text = _transfer_call(transfer.decode_csv_bytes, raw)
+        elif ctype == "multipart/form-data":
+            upload = request.files.get("file") or request.files.get("csv_file")
+            if upload is not None and upload.filename:
+                text = _transfer_call(
+                    transfer.decode_csv_bytes, upload.read(transfer.MAX_CSV_BYTES + 1)
+                )
+            elif request.form.get("csv"):
+                text = request.form.get("csv")
+            elif not require_template:
+                raise ApiError(400, "Multipart requests must include a CSV file in the 'file' field.")
+            else:
+                text = None
+            if request.form.get("column_map"):
+                try:
+                    column_map = json.loads(request.form.get("column_map"))
+                except ValueError:
+                    raise ApiError(400, "column_map form field must be a JSON object.")
+            if "refs" in request.form:
+                raw_refs = request.form.get("refs", "")
+                try:
+                    refs = json.loads(raw_refs)
+                except ValueError:
+                    refs = [r.strip() for r in raw_refs.split(",") if r.strip()]
+            template_id = request.form.get("template_id") or None
+        elif request.is_json:
+            data = json_body(required=True)
+            _check_unknown(data, {"csv", "column_map", "refs", "template_id"})
+            text = data.get("csv")
+            if text is not None and not isinstance(text, str):
+                raise ApiError(422, "Validation failed.", ["csv must be a string."])
+            if text is None and not require_template:
+                raise ApiError(422, "Validation failed.", ["csv is required."])
+            column_map = data.get("column_map")
+            if "refs" in data and data["refs"] is not None:
+                refs = data["refs"]
+                if not isinstance(refs, list):
+                    raise ApiError(422, "Validation failed.", ["refs must be a list of ref strings."])
+            template_id = data.get("template_id")
+            if template_id is not None and not isinstance(template_id, str):
+                raise ApiError(422, "Validation failed.", ["template_id must be a string."])
+        else:
+            raise ApiError(
+                415,
+                "Unsupported Content-Type. Send text/csv, multipart/form-data, or application/json.",
+            )
+        if text is not None and len(text.encode("utf-8")) > transfer.MAX_CSV_BYTES:
+            raise ApiError(413, "The CSV data is too large (limit 2 MiB).")
+        return text, column_map, refs, template_id
+
+    @bp.route("/api/v1/templates")
+    def templates_list():
+        items = transfer.list_templates()
+        return jsonify(items=items, total=len(items))
+
+    @bp.route("/api/v1/templates/<template_id>")
+    def templates_get(template_id):
+        meta, text = _transfer_call(transfer.load_template, template_id)
+        preview = _transfer_call(transfer.build_preview, text)
+        data = transfer.public_preview(preview)
+        data["template"] = meta
+        return jsonify(data)
+
+    @bp.route("/api/v1/projects/<ref>/import/template", methods=["POST"])
+    def projects_import_template(ref):
+        proj = get_project(ref)
+        if request.is_json:
+            data = json_body()
+            _check_unknown(data, {"template_id", "refs"})
+            template_id = data.get("template_id")
+            refs = data.get("refs")
+            if not isinstance(template_id, str) or not template_id.strip():
+                raise ApiError(422, "Validation failed.", ["template_id is required and must be a string."])
+            if refs is not None and not isinstance(refs, list):
+                raise ApiError(422, "Validation failed.", ["refs must be a list of ref strings."])
+        else:
+            _text, _cm, refs, template_id = _csv_payload(require_template=True)
+            if not template_id:
+                raise ApiError(422, "Validation failed.", ["template_id is required."])
+        meta, text = _transfer_call(transfer.load_template, template_id)
+        preview = _transfer_call(transfer.build_preview, text)
+        result = _transfer_call(
+            transfer.import_rows, proj, preview, refs, _user().id, "starter template " + meta["name"]
+        )
+        _commit_transfer("The import could not be saved because of a conflict. Nothing was imported.")
+        result["project"] = project_json(proj, _active_project_counts())
+        result["template"] = meta
+        return jsonify(result), 201
+
+    def _preview_response(proj, text, column_map):
+        preview = _transfer_call(transfer.build_preview, text, column_map)
+        data = transfer.public_preview(preview)
+        data["project"] = {"id": proj.id, "key": proj.key, "name": proj.name}
+        return jsonify(data)
+
+    @bp.route("/api/v1/projects/<ref>/import/csv/preview", methods=["POST"])
+    def projects_import_csv_preview(ref):
+        proj = get_project(ref)
+        text, column_map, _refs, _tid = _csv_payload()
+        return _preview_response(proj, text, column_map)
+
+    @bp.route("/api/v1/projects/<ref>/import/csv", methods=["POST"])
+    def projects_import_csv(ref):
+        proj = get_project(ref)
+        text, column_map, refs, _tid = _csv_payload()
+        preview = _transfer_call(transfer.build_preview, text, column_map)
+        if preview["errors"]:
+            raise ApiError(422, "The CSV cannot be imported.", preview["errors"])
+        result = _transfer_call(transfer.import_rows, proj, preview, refs, _user().id, "CSV file")
+        _commit_transfer("The import could not be saved because of a conflict. Nothing was imported.")
+        result["project"] = project_json(proj, _active_project_counts())
+        return jsonify(result), 201
+
+    @bp.route("/api/v1/projects/<ref>/export/template.csv")
+    def projects_export_template(ref):
+        proj = get_project(ref)
+        return Response(
+            transfer.export_template_csv(proj),
+            mimetype="text/csv",
+            headers={
+                "Content-Disposition": "attachment; filename=" + transfer.template_export_filename(proj)
+            },
+        )
+
+    @bp.route("/api/v1/projects/<ref>/duplicate", methods=["POST"])
+    def projects_duplicate(ref):
+        proj = get_project(ref)
+        data = json_body()
+        _check_unknown(data, {"name", "key", "description"})
+        new_project, summary = _transfer_call(
+            transfer.duplicate_project,
+            proj,
+            data.get("name"),
+            data.get("key"),
+            data.get("description"),
+            _user().id,
+        )
+        _commit_transfer("Project name already exists (or duplicate project key). Nothing was duplicated.")
+        resp = jsonify(
+            project=project_json(new_project, _active_project_counts()),
+            source={"id": proj.id, "key": proj.key, "name": proj.name},
+            summary=summary,
+        )
+        resp.headers["Location"] = "/api/v1/projects/%d" % new_project.id
+        return resp, 201
+
     m.csrf.exempt(bp)
     app.register_blueprint(bp)
 
