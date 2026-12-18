@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}API Tokens{% endblock %}
+{% block content %}
+<h1>API Tokens</h1>
+<div class="card mb-3">
+    <div class="card-body">
+    <p>API tokens let scripts and other apps call the <a href="{{ url_for('api.api_docs') }}">JSON API</a>
+       (<a href="{{ url_for('api.openapi_spec') }}">OpenAPI spec</a>) with
+       <code>Authorization: Bearer rm_...</code>. A token acts as your account, so it has the same
+       permissions you do. A <strong>read</strong> token can only read (GET requests).
+       A <strong>full</strong> token can also create, change, and delete.
+       Only a SHA-256 hash of each token is stored, so a token is shown once, when it is created.</p>
+    </div>
+</div>
+
+{% if new_token %}
+<div class="card mb-3 border-success" id="new-token">
+    <div class="card-body">
+    <h2>New token "{{ new_token_name }}"</h2>
+    <p>Copy this token now. It <strong>cannot be shown again</strong>. If it is lost, revoke it and create a new one.</p>
+    <div class="token-row">
+        <input type="text" id="new-token-value" class="form-control token-value" value="{{ new_token }}" readonly aria-label="New API token">
+        <button type="button" class="btn btn-primary" id="copy-token" data-copy-target="new-token-value">Copy</button>
+        <span id="copy-status" class="copy-status" role="status"></span>
+    </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="card mb-3">
+    <div class="card-body">
+    <h2>Create a token</h2>
+    <form method="POST" action="{{ url_for('tokens_create') }}" class="token-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3">
+            <label class="form-label" for="token-name">Name</label>
+            <input type="text" id="token-name" name="name" class="form-control" maxlength="100" required
+                   placeholder="e.g. reporting script">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="token-scope">Scope</label>
+            <select id="token-scope" name="scope" class="form-control">
+                <option value="read" selected>Read only (GET)</option>
+                <option value="full">Full (read and write)</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Create token</button>
+    </form>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+    <h2>Your tokens</h2>
+    {% if tokens %}
+    <table class="table table-hover">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Token</th>
+                <th>Scope</th>
+                <th>Created (UTC)</th>
+                <th>Last used (UTC)</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for t in tokens %}
+            <tr>
+                <td>{{ t.name }}</td>
+                <td><code>{{ t.token_prefix }}&hellip;</code></td>
+                <td>{{ 'Full' if t.scope == 'full' else 'Read only' }}</td>
+                <td>{{ t.created_at.strftime('%Y-%m-%d %H:%M') if t.created_at else '' }}</td>
+                <td>{{ t.last_used_at.strftime('%Y-%m-%d %H:%M') if t.last_used_at else 'Never' }}</td>
+                <td>{% if t.revoked_at %}Revoked {{ t.revoked_at.strftime('%Y-%m-%d %H:%M') }}{% else %}Active{% endif %}</td>
+                <td>
+                    {% if not t.revoked_at %}
+                    <form method="POST" action="{{ url_for('tokens_revoke', token_id=t.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>You have no API tokens yet.</p>
+    {% endif %}
+    </div>
+</div>
+{% endblock %}
+

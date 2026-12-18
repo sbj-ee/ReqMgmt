@@ -66,6 +66,10 @@ login_manager.login_view = "login"
 migrate = Migrate()
 csrf = CSRFProtect()
 
+import apitokens  # noqa: E402
+
+ApiToken = apitokens.make_model(db)
+
 
 # ---------------------------------------------------------------------------
 # Models
@@ -701,7 +705,15 @@ def create_app(config_name=None):
             seed_categories()
 
     register_hooks(app)
-    register_routes(app)
+    helpers = register_routes(app)
+
+    import api_v1
+
+    # Bearer-token requests to /api/v1 carry no cookies, so CSRF does not apply
+    # to them; api_v1 enforces CSRF itself for session-authenticated writes.
+    csrf.exempt(api_v1.bp)
+    api_v1.register_api(app, helpers)
+    api_v1.register_error_handlers(app)
     return app
 
 
@@ -2090,6 +2102,70 @@ def register_routes(app):
         db.session.commit()
         flash("Project deleted.", "info")
         return redirect(url_for("projects"))
+
+    # -- API tokens ---------------------------------------------------------
+
+    def render_tokens_page(new_token=None, new_token_name=None):
+        tokens = (
+            ApiToken.query.filter_by(user_id=current_user.id)
+            .order_by(ApiToken.created_at.desc(), ApiToken.id.desc())
+            .all()
+        )
+        return render_template(
+            "tokens.html",
+            tokens=tokens,
+            new_token=new_token,
+            new_token_name=new_token_name,
+        )
+
+    @app.route("/tokens")
+    @login_required
+    def tokens_page():
+        return render_tokens_page()
+
+    @app.route("/tokens/create", methods=["POST"])
+    @login_required
+    def tokens_create():
+        name = request.form.get("name", "").strip()
+        scope = request.form.get("scope", "read").strip().lower()
+        if not name:
+            flash("Token name is required.", "danger")
+            return redirect(url_for("tokens_page"))
+        if len(name) > apitokens.MAX_NAME:
+            flash(
+                f"Token name must be {apitokens.MAX_NAME} characters or fewer.",
+                "danger",
+            )
+            return redirect(url_for("tokens_page"))
+        if scope not in apitokens.SCOPES:
+            flash("Token scope must be read or full.", "danger")
+            return redirect(url_for("tokens_page"))
+        raw, _row = apitokens.create_token(db, ApiToken, current_user.id, name, scope)
+        app.logger.info("API token created for user %s (scope %s)", current_user.id, scope)
+        # Shown once; rendered directly (not via redirect) so the raw token
+        # never enters a URL, the session, or a log.
+        response = app.make_response(
+            render_tokens_page(new_token=raw, new_token_name=name)
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.route("/tokens/<int:token_id>/revoke", methods=["POST"])
+    @login_required
+    def tokens_revoke(token_id):
+        row = ApiToken.query.filter_by(id=token_id, user_id=current_user.id).first()
+        if row is None:
+            abort(404)
+        if row.revoked_at is None:
+            row.revoked_at = apitokens.utc_now_naive()
+            db.session.commit()
+            app.logger.info("API token revoked for user %s", current_user.id)
+            flash(f'Token "{row.name}" revoked.', "success")
+        else:
+            flash(f'Token "{row.name}" was already revoked.', "info")
+        return redirect(url_for("tokens_page"))
+
+    return {"validate_parent": validate_parent}
 
 
 # ---------------------------------------------------------------------------
