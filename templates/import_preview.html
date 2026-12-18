@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Import Preview - {{ project.name }}{% endblock %}
+{% block content %}
+<div class="mb-3">
+    <a href="{{ url_for('project_import', id=project.id) }}">&larr; Back to Starter Templates / Import</a>
+</div>
+
+<h2 class="mb-1"><span class="badge bg-secondary req-key me-2">{{ project.key }}</span>Import Preview</h2>
+<p class="text-muted">Source: {{ template_meta.name if template_meta else source_name }}</p>
+{% if template_meta %}<p>{{ template_meta.description }}</p>{% endif %}
+
+{% if preview.errors %}
+<div class="alert alert-danger">
+    <strong>This file cannot be imported yet:</strong>
+    <ul class="mb-0">{% for e in preview.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if preview.warnings %}
+<div class="alert alert-warning">
+    <ul class="mb-0">{% for w in preview.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-3 mb-3">
+    <span class="badge bg-secondary">Rows: {{ preview.row_count }}</span>
+    <span class="badge bg-success">Valid: {{ preview.valid_count }}</span>
+    <span class="badge bg-danger">Rows with errors: {{ preview.error_count }}</span>
+    <span class="badge bg-warning text-dark">Rows with warnings: {{ preview.warning_count }}</span>
+</div>
+
+{% if source_kind == 'csv' %}
+<div class="card mb-3">
+    <div class="card-header">Column Mapping</div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('project_import_commit', id=project.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="source_kind" value="csv">
+            <input type="hidden" name="source_name" value="{{ source_name }}">
+            <textarea name="csv_text" hidden>{{ csv_text }}</textarea>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead class="table-light"><tr><th>CSV column</th><th>Maps to field</th></tr></thead>
+                    <tbody>
+                        {% for h in headers %}
+                        <tr>
+                            <td><code>{{ h }}</code></td>
+                            <td>
+                                <select class="form-select form-select-sm" name="map__{{ loop.index0 }}" aria-label="Field for column {{ h }}">
+                                    <option value="" {% if not preview.column_map.get(h) %}selected{% endif %}>(ignore)</option>
+                                    {% for f in import_fields %}
+                                    <option value="{{ f }}" {% if preview.column_map.get(h) == f %}selected{% endif %}>{{ f }}</option>
+                                    {% endfor %}
+                                </select>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <button type="submit" name="action" value="remap" class="btn btn-sm btn-outline-primary">Apply Mapping and Re-validate</button>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<form method="POST" action="{{ url_for('project_import_commit', id=project.id) }}" id="import-commit-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="source_kind" value="{{ source_kind }}">
+    <input type="hidden" name="source_name" value="{{ source_name }}">
+    {% if template_id %}<input type="hidden" name="template_id" value="{{ template_id }}">{% endif %}
+    {% if source_kind == 'csv' %}
+    <textarea name="csv_text" hidden>{{ csv_text }}</textarea>
+    {% for h in headers %}<input type="hidden" name="map__{{ loop.index0 }}" value="{{ preview.column_map.get(h) or '' }}">{% endfor %}
+    {% endif %}
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-select-rows="all">Select all</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-select-rows="none">Select none</button>
+        <span class="text-muted small">Uncheck rows to import only the selected requirements. A selected row whose parent is not imported is attached to its nearest imported ancestor, or placed at the top level.</span>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Import</th>
+                    <th>Row</th>
+                    <th>Ref</th>
+                    <th>Parent Ref</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Priority</th>
+                    <th>Validation</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in preview.rows %}
+                <tr class="{% if r.errors %}table-danger{% elif r.warnings %}table-warning{% endif %}">
+                    <td>
+                        <input class="form-check-input import-row-check" type="checkbox" name="refs" value="{{ r.ref }}"
+                               aria-label="Import row {{ r.row }}" {% if r.valid and not preview.errors %}checked{% endif %} {% if not r.valid %}disabled{% endif %}>
+                    </td>
+                    <td>{{ r.row }}</td>
+                    <td class="text-nowrap"><code>{{ r.ref }}</code></td>
+                    <td class="text-nowrap">{% if r.parent_ref %}<code>{{ r.parent_ref }}</code>{% else %}&mdash;{% endif %}</td>
+                    <td style="padding-left: {{ 0.5 + (r.depth * 1.25) }}rem;">
+                        {{ r.title or '(no title)' }}
+                        {% if r.description_value %}<div class="small text-muted text-truncate" style="max-width: 32rem;">{{ r.description_value }}</div>{% endif %}
+                    </td>
+                    <td>{{ r.category or '—' }}</td>
+                    <td>{{ r.priority_value }}{% if r.priority and r.priority != r.priority_value %} <span class="small text-muted">(from {{ r.priority }})</span>{% endif %}</td>
+                    <td class="small">
+                        {% for e in r.errors %}<div class="text-danger">Error: {{ e }}</div>{% endfor %}
+                        {% for w in r.warnings %}<div class="text-warning-emphasis">Warning: {{ w }}</div>{% endfor %}
+                        {% if r.valid and not r.warnings %}<span class="text-success">OK</span>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="mb-4">
+        <button type="submit" name="selection" value="selected" class="btn btn-primary" {% if not preview.can_import %}disabled{% endif %}>Import Selected</button>
+        <button type="submit" name="selection" value="all" class="btn btn-outline-primary" {% if not preview.can_import %}disabled{% endif %}>Import All Valid Rows</button>
+        <a href="{{ url_for('project_import', id=project.id) }}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+</form>
+{% endblock %}

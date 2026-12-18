@@ -41,6 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import DEFAULT_CONFIG_NAME, config, env_bool
+import transfer
 from rm import (
     ALLOWED_LINK_TYPES,
     ALLOWED_WORKFLOW_STATUSES,
@@ -1978,6 +1979,12 @@ def register_routes(app):
             err = project_name_error(name)
             if not err and Project.query.filter_by(name=name).first():
                 err = "Project name already exists."
+            starter_template = request.form.get("starter_template", "").strip()
+            if not err and starter_template:
+                try:
+                    transfer.load_template(starter_template)
+                except transfer.TransferError:
+                    err = "Selected starter template does not exist."
 
             if not err:
                 if raw_key:
@@ -2004,8 +2011,18 @@ def register_routes(app):
             if not commit_or_flash("Project name already exists (or duplicate project key)."):
                 return redirect(url_for("project_new"))
             flash(f"Project created ({proj.key}).", "success")
+            if starter_template:
+                flash("Review the starter template and choose which requirements to import.", "info")
+                return redirect(
+                    url_for("project_import_template", id=proj.id, template_id=starter_template)
+                )
             return redirect(url_for("project_view", id=proj.id))
-        return render_template("project_form.html", project=None, key_locked=False)
+        return render_template(
+            "project_form.html",
+            project=None,
+            key_locked=False,
+            starter_templates=transfer.list_templates(),
+        )
 
     @app.route("/project/<int:id>")
     @login_required
@@ -2163,6 +2180,207 @@ def register_routes(app):
         else:
             flash(f'Token "{row.name}" was already revoked.', "info")
         return redirect(url_for("tokens_page"))
+
+    # -- Starter templates, CSV import/export, duplicate project (v1.4.0) ------
+
+    def _transfer_error_flash(err):
+        flash(err.message, "danger")
+        for detail in err.details[:20]:
+            flash(detail, "warning")
+
+    def _read_csv_upload():
+        """Return CSV text from the uploaded 'csv_file' or the hidden 'csv_text' field."""
+        upload = request.files.get("csv_file")
+        if upload is not None and upload.filename:
+            raw = upload.read(transfer.MAX_CSV_BYTES + 1)
+            return transfer.decode_csv_bytes(raw), upload.filename
+        hidden = request.form.get("csv_text")
+        if hidden:
+            if len(hidden.encode("utf-8")) > transfer.MAX_CSV_BYTES:
+                raise transfer.TransferError("The CSV data is too large (limit 2 MiB).", 413)
+            return hidden, request.form.get("source_name") or "uploaded CSV"
+        raise transfer.TransferError("Choose a CSV file to upload.")
+
+    def _column_map_from_form(headers):
+        if not any(k.startswith("map__") for k in request.form):
+            return None
+        column_map = {}
+        for i, header in enumerate(headers):
+            key = f"map__{i}"
+            if key in request.form:
+                column_map[header] = request.form.get(key, "")
+        return column_map
+
+    def _render_import_preview(proj, csv_text, source_kind, source_name, template_id=None, column_map=None, status=200):
+        headers = transfer.parse_csv_text(csv_text)[0]
+        if column_map is None and source_kind == "csv":
+            column_map = _column_map_from_form(headers)
+        preview = transfer.build_preview(csv_text, column_map)
+        template_meta = None
+        if template_id:
+            template_meta = transfer.load_template(template_id)[0]
+        return (
+            render_template(
+                "import_preview.html",
+                project=proj,
+                preview=preview,
+                csv_text=csv_text,
+                source_kind=source_kind,
+                source_name=source_name,
+                template_id=template_id,
+                template_meta=template_meta,
+                import_fields=transfer.IMPORT_FIELDS,
+                headers=[h for h in headers if h],
+            ),
+            status,
+        )
+
+    @app.route("/project/<int:id>/import")
+    @login_required
+    def project_import(id):
+        proj = db.session.get(Project, id) or abort(404)
+        return render_template(
+            "project_import.html", project=proj, templates=transfer.list_templates()
+        )
+
+    @app.route("/project/<int:id>/import/template/<template_id>")
+    @login_required
+    def project_import_template(id, template_id):
+        proj = db.session.get(Project, id) or abort(404)
+        try:
+            meta, text = transfer.load_template(template_id)
+            return _render_import_preview(proj, text, "template", meta["name"], template_id=meta["id"])
+        except transfer.TransferError as err:
+            if err.status == 404:
+                abort(404)
+            _transfer_error_flash(err)
+            return redirect(url_for("project_import", id=proj.id))
+
+    @app.route("/project/<int:id>/import/csv/preview", methods=["POST"])
+    @login_required
+    def project_import_csv_preview(id):
+        proj = db.session.get(Project, id) or abort(404)
+        try:
+            text, name = _read_csv_upload()
+            return _render_import_preview(proj, text, "csv", name)
+        except transfer.TransferError as err:
+            _transfer_error_flash(err)
+            return redirect(url_for("project_import", id=proj.id))
+
+    @app.route("/project/<int:id>/import/commit", methods=["POST"])
+    @login_required
+    def project_import_commit(id):
+        proj = db.session.get(Project, id) or abort(404)
+        source_kind = request.form.get("source_kind", "csv")
+        template_id = request.form.get("template_id") or None
+        text = None
+        column_map = None
+        try:
+            if source_kind == "template":
+                meta, text = transfer.load_template(template_id)
+                source_name = f"starter template {meta['name']}"
+                column_map = None
+            else:
+                text, name = _read_csv_upload()
+                source_name = f"CSV file {name}"
+                headers = transfer.parse_csv_text(text)[0]
+                column_map = _column_map_from_form(headers)
+            preview = transfer.build_preview(text, column_map)
+            if request.form.get("action") == "remap":
+                return _render_import_preview(
+                    proj, text, source_kind, request.form.get("source_name") or source_name,
+                    template_id=template_id, column_map=column_map,
+                )
+            if preview["errors"]:
+                for e in preview["errors"]:
+                    flash(e, "danger")
+                return _render_import_preview(
+                    proj, text, source_kind, request.form.get("source_name") or source_name,
+                    template_id=template_id, column_map=column_map, status=422,
+                )
+            refs = None if request.form.get("selection") == "all" else request.form.getlist("refs")
+            result = transfer.import_rows(proj, preview, refs, current_user.id, source_name)
+            db.session.commit()
+        except transfer.TransferError as err:
+            db.session.rollback()
+            if err.status == 404:
+                abort(404)
+            _transfer_error_flash(err)
+            if err.status == 422 and source_kind in ("csv", "template"):
+                try:
+                    return _render_import_preview(
+                        proj, text, source_kind, request.form.get("source_name") or source_name,
+                        template_id=template_id,
+                        column_map=column_map if source_kind == "csv" else None,
+                        status=422,
+                    )
+                except (transfer.TransferError, UnboundLocalError):
+                    pass
+            return redirect(url_for("project_import", id=proj.id))
+        except IntegrityError:
+            db.session.rollback()
+            flash("The import could not be saved because of a conflict. Nothing was imported.", "danger")
+            return redirect(url_for("project_import", id=proj.id))
+        flash(
+            f"Imported {result['imported']} requirement(s) into {proj.key} as Draft.",
+            "success",
+        )
+        if result["categories_created"]:
+            flash("Created categories: " + ", ".join(result["categories_created"]) + ".", "info")
+        for note in result["notes"][:10]:
+            flash(note, "info")
+        return redirect(url_for("project_view", id=proj.id))
+
+    @app.route("/project/<int:id>/export/template.csv")
+    @login_required
+    def project_export_template(id):
+        proj = db.session.get(Project, id) or abort(404)
+        return Response(
+            transfer.export_template_csv(proj),
+            mimetype="text/csv",
+            headers={
+                "Content-Disposition": f"attachment; filename={transfer.template_export_filename(proj)}"
+            },
+        )
+
+    @app.route("/project/<int:id>/duplicate", methods=["GET", "POST"])
+    @login_required
+    def project_duplicate(id):
+        proj = db.session.get(Project, id) or abort(404)
+        form = {
+            "name": f"{proj.name} (Copy)"[:120],
+            "key": "",
+            "description": proj.description or "",
+        }
+        if request.method == "POST":
+            form = {
+                "name": request.form.get("name", ""),
+                "key": request.form.get("key", ""),
+                "description": request.form.get("description", ""),
+            }
+            try:
+                new_project, summary = transfer.duplicate_project(
+                    proj, form["name"], form["key"], form["description"], current_user.id
+                )
+                db.session.commit()
+            except transfer.TransferError as err:
+                db.session.rollback()
+                _transfer_error_flash(err)
+                return render_template("project_duplicate.html", project=proj, form=form), err.status
+            except IntegrityError:
+                db.session.rollback()
+                flash("Project name already exists (or duplicate project key). Nothing was duplicated.", "danger")
+                return render_template("project_duplicate.html", project=proj, form=form), 409
+            except Exception:
+                db.session.rollback()
+                raise
+            flash(
+                f"Project {proj.key} duplicated as {new_project.key}: "
+                f"{summary['requirements_cloned']} requirement(s) and {summary['links_cloned']} trace link(s) copied.",
+                "success",
+            )
+            return redirect(url_for("project_view", id=new_project.id))
+        return render_template("project_duplicate.html", project=proj, form=form)
 
     return {"validate_parent": validate_parent}
 

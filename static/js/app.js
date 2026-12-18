@@ -14,3 +14,21 @@
         }
     });
 })();
+
+// Import preview: Select all / Select none for import checkboxes.
+(function () {
+    "use strict";
+    document.addEventListener("click", function (event) {
+        var button = event.target.closest ? event.target.closest("[data-select-rows]") : null;
+        if (!button) {
+            return;
+        }
+        var checked = button.getAttribute("data-select-rows") === "all";
+        var boxes = document.querySelectorAll("input.import-row-check");
+        for (var i = 0; i < boxes.length; i++) {
+            if (!boxes[i].disabled) {
+                boxes[i].checked = checked;
+            }
+        }
+    });
+})();

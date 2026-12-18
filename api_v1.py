@@ -1670,4 +1670,11 @@ def register_error_handlers(app):
     def _handle_413(err):
         if _is_api():
             return error_response(413, "Request body is too large.")
-        return err
+        return (
+            render_template(
+                "error.html",
+                code=413,
+                message="The uploaded file or request is too large. Please use a smaller file.",
+            ),
+            413,
+        )
