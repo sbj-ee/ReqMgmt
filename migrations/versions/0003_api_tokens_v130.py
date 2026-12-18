@@ -17,7 +17,7 @@ Create Date: 2026-12-18 00:00:00.000000
 """
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 # revision identifiers, used by Alembic.
 revision = "0003_api_tokens_v130"
@@ -26,7 +26,10 @@ branch_labels = None
 depends_on = None
 
 
-def _has_table(name):
+def _has_table(name, offline_default=False):
+    # Offline (--sql) mode has no live connection to inspect; emit the DDL.
+    if context.is_offline_mode():
+        return offline_default
     return name in sa.inspect(op.get_bind()).get_table_names()
 
 
@@ -57,7 +60,6 @@ def upgrade():
 
 
 def downgrade():
-    if not _has_table("api_tokens"):
+    if not _has_table("api_tokens", offline_default=True):
         return
-    op.drop_index("ix_api_tokens_user_id", table_name="api_tokens")
     op.drop_table("api_tokens")

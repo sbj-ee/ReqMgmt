@@ -16,6 +16,7 @@ A Flask web application for managing business requirements — compliance, regul
 - **Self-service password change** for all users
 - **Pagination** across all list views
 - **Health check** endpoint at `/health`
+- **JSON REST API** under `/api/v1` with per-user Bearer API tokens, an OpenAPI 3.1.0 document, and self-contained `/api/docs` (see [JSON API](#json-api))
 - **Version display**: the application version is shown in the footer of every page and reported by `/health`
 
 ## Security
@@ -122,6 +123,71 @@ flask --app app db upgrade
 ```bash
 flask --app app db upgrade
 ```
+
+## JSON API
+
+Version 1.3.0 adds a JSON REST API under `/api/v1`.
+
+- **Interactive docs**: [`/api/docs`](/api/docs) is a self-contained API reference (no CDN) with a "Try it" runner.
+- **OpenAPI 3.1.0**: [`/api/openapi.json`](/api/openapi.json) describes every endpoint. Its `info.version` comes from the `VERSION` file.
+
+### API tokens
+
+Each signed-in user can create personal API tokens on the **API Tokens** page (user menu → API Tokens). Choose a name and a scope:
+
+| Scope | Allowed |
+|---|---|
+| `read` | Read requests only (`GET`, `HEAD`) |
+| `full` | Read and write requests |
+
+The raw token (`rm_...`) is shown only once, right after it is created. Only its SHA-256 hash is stored. A token acts as the user who created it, so it has the same permissions as that user (for example, only administrators can approve requirements). Revoking a token takes effect immediately.
+
+```bash
+curl -H "Authorization: Bearer rm_..." https://reqmgmt.example.com/api/v1/requirements?project=DEMO
+```
+
+A signed-in browser session can call `/api/v1` as well. Session requests that change data must include the CSRF token in an `X-CSRFToken` header. Bearer-token requests do not use cookies, so they do not need a CSRF token.
+
+Responses are JSON. Errors use the form `{"error": "message"}`, plus a `details` list for validation failures (`422`). Missing, invalid, or revoked credentials return `401`; insufficient scope or permissions return `403`; conflicts such as duplicates return `409`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/health` | Public health check with version |
+| GET | `/api/v1`, `/api/v1/me`, `/api/v1/token` | API index and current authentication context |
+| GET, POST | `/api/v1/projects` | List, create projects |
+| GET, PATCH, DELETE | `/api/v1/projects/{id or key}` | Get, update (admin), delete (admin) |
+| GET | `/api/v1/projects/{id or key}/tree` | Hierarchy tree with depth |
+| GET, POST | `/api/v1/requirements` | List with filters, create (assigns `PROJ-REQ-xxxx`) |
+| GET | `/api/v1/requirements/trash` | Soft-deleted requirements |
+| GET, PATCH, DELETE | `/api/v1/requirements/{id or key}` | Get, update, soft delete |
+| POST | `/api/v1/requirements/{id or key}/move` | Reparent or reorder |
+| POST | `/api/v1/requirements/{id or key}/transition` | Workflow transition / approval |
+| GET | `/api/v1/requirements/{id or key}/transitions` | Transitions allowed for the caller |
+| POST | `/api/v1/requirements/{id or key}/restore` | Restore from Trash |
+| GET | `/api/v1/requirements/{id or key}/revisions`, `.../revisions/{n}` | Revision history |
+| GET | `/api/v1/requirements/{id or key}/diff?from=&to=` | Diff between revisions |
+| GET, POST | `/api/v1/requirements/{id or key}/links` | Links of a requirement, add a link |
+| GET, POST | `/api/v1/links` | List, create trace links |
+| GET | `/api/v1/links/suspect` | Suspect link review queue |
+| GET, DELETE | `/api/v1/links/{id}` | Get, delete a trace link |
+| POST | `/api/v1/links/{id}/clear-suspect` | Mark a suspect link as reviewed |
+| GET, POST | `/api/v1/categories` | List, create (admin) categories |
+| GET, PATCH, DELETE | `/api/v1/categories/{id}` | Get, rename (admin), delete (admin) |
+| GET | `/api/v1/users`, `/api/v1/users/{id}` | User list (admin, read only) |
+
+### Upgrading to 1.3.0
+
+1.3.0 adds one table, `api_tokens`. Existing tables and data are not changed. After deploying the new code, apply the migration:
+
+```bash
+flask --app app db upgrade
+```
+
+- If the database was never stamped with Alembic (tables created by `db.create_all()`), run `flask --app app db stamp 0002_rm_core_v120` first, then `flask --app app db upgrade`.
+- If the upgraded application starts before the migration runs, it creates `api_tokens` itself (`db.create_all()` only adds missing tables). The migration detects the existing table and just records revision `0003_api_tokens_v130`, so the order does not matter.
+- Check the result with `flask --app app db current` (should show `0003_api_tokens_v130`).
+- To roll back the schema: `flask --app app db downgrade 0002_rm_core_v120` (drops `api_tokens` and all tokens).
+- No new Python dependencies or environment variables. Restart the application after deploying.
 
 ## Backups
 
