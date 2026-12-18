@@ -24,13 +24,14 @@
                 <td>{{ user.username }}</td>
                 <td>{{ user.email }}</td>
                 <td><span class="badge {{ 'bg-danger' if user.role == 'admin' else 'bg-secondary' }}">{{ user.role }}</span></td>
-                <td>{{ user.requirements.count() }}</td>
+                <td>{{ requirement_counts.get(user.id, 0) }}</td>
                 <td>{{ user.created_at.strftime('%Y-%m-%d') }}</td>
                 <td>
                     <a href="{{ url_for('user_edit', id=user.id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
                     {% if user.id != current_user.id %}
                     <form method="POST" action="{{ url_for('user_delete', id=user.id) }}" class="d-inline"
-                          onsubmit="return confirm('Delete user {{ user.username }}?')">
+                          data-confirm="Delete user {{ user.username }}?">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                     </form>
                     {% endif %}

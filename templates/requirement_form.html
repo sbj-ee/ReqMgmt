@@ -13,15 +13,16 @@
     <div class="card-body">
         <h3>{{ 'Edit' if requirement else 'New' }} Requirement</h3>
         <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="mb-3">
                 <label for="title" class="form-label">Title</label>
                 <input type="text" class="form-control" id="title" name="title"
-                       value="{{ requirement.title if requirement else '' }}" required>
+                       value="{{ submitted.title if submitted else (requirement.title if requirement else '') }}" required>
             </div>
             <div class="mb-3">
                 <label for="description" class="form-label">Description</label>
                 <textarea class="form-control" id="description" name="description"
-                          rows="6">{{ requirement.description if requirement else '' }}</textarea>
+                          rows="6">{{ submitted.description if submitted else (requirement.description if requirement else '') }}</textarea>
             </div>
             <div class="row">
                 <div class="col-md-3 mb-3">
@@ -30,7 +31,7 @@
                         <option value="">— None —</option>
                         {% for proj in projects %}
                         <option value="{{ proj.id }}"
-                            {{ 'selected' if requirement and requirement.project_id == proj.id }}>{{ proj.name }}</option>
+                            {{ 'selected' if (submitted.project_id if submitted else (requirement.project_id if requirement else none)) == proj.id }}>{{ proj.name }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -40,7 +41,7 @@
                         <option value="">— Select —</option>
                         {% for c in categories %}
                         <option value="{{ c.id }}"
-                            {{ 'selected' if requirement and requirement.category_id == c.id }}>{{ c.name }}</option>
+                            {{ 'selected' if (submitted.category_id if submitted else (requirement.category_id if requirement else none)) == c.id }}>{{ c.name }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -49,7 +50,7 @@
                     <select class="form-select" id="priority" name="priority" required>
                         {% for p in priorities %}
                         <option value="{{ p }}"
-                            {{ 'selected' if requirement and requirement.priority == p }}>{{ p }}</option>
+                            {{ 'selected' if (submitted.priority if submitted else (requirement.priority if requirement else 'Medium')) == p }}>{{ p }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -58,7 +59,7 @@
                     <select class="form-select" id="status" name="status" required>
                         {% for s in statuses %}
                         <option value="{{ s }}"
-                            {{ 'selected' if requirement and requirement.status == s }}>{{ s }}</option>
+                            {{ 'selected' if (submitted.status if submitted else (requirement.status if requirement else 'Draft')) == s }}>{{ s }}</option>
                         {% endfor %}
                     </select>
                 </div>

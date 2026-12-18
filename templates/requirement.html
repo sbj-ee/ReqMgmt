@@ -13,7 +13,8 @@
             <div>
                 <a href="{{ url_for('requirement_edit', id=requirement.id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
                 <form method="POST" action="{{ url_for('requirement_delete', id=requirement.id) }}" class="d-inline"
-                      onsubmit="return confirm('Delete this requirement?')">
+                      data-confirm="Delete this requirement?">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                 </form>
             </div>
@@ -60,7 +61,7 @@
         </div>
 
         <hr>
-        <div class="mt-3" style="white-space: pre-wrap;">{{ requirement.description or 'No description provided.' }}</div>
+        <div class="mt-3" class="pre-wrap">{{ requirement.description or 'No description provided.' }}</div>
     </div>
 </div>
 {% endblock %}

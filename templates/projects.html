@@ -22,7 +22,7 @@
             <tr>
                 <td><a href="{{ url_for('project_view', id=proj.id) }}">{{ proj.name }}</a></td>
                 <td>{{ proj.description[:100] ~ '...' if proj.description and proj.description|length > 100 else proj.description or '—' }}</td>
-                <td>{{ proj.requirements.count() }}</td>
+                <td>{{ requirement_counts.get(proj.id, 0) }}</td>
                 <td>{{ proj.created_at.strftime('%Y-%m-%d') }}</td>
             </tr>
             {% endfor %}

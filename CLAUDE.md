@@ -17,10 +17,10 @@ Flask web application for business requirements management (compliance, regulato
 
 ```bash
 # Development
-python app.py
+FLASK_CONFIG=development python app.py
 
 # Production
-gunicorn --bind 0.0.0.0:5000 --workers 3 wsgi:app
+gunicorn --bind 127.0.0.1:5003 --workers 3 wsgi:app
 ```
 
 ## Architecture
@@ -40,7 +40,9 @@ gunicorn --bind 0.0.0.0:5000 --workers 3 wsgi:app
 ### Auth & Permissions
 
 - Session-based via Flask-Login
-- `@login_required` on all routes except login/register
+- `@login_required` on all routes except login, register, and `/health`
+- `/register` only works while no user exists (creates the first admin); afterwards admins create users
+- All POST forms are CSRF-protected; logout is POST-only
 - Requirement edit/delete restricted to author or admin
 - User and category management restricted to admin
 - Project edit/delete restricted to admin; delete blocked if project has requirements
@@ -50,4 +52,11 @@ gunicorn --bind 0.0.0.0:5000 --workers 3 wsgi:app
 
 - MySQL via PyMySQL; database auto-created on first run
 - SQLite in-memory for testing config
-- Tables auto-created via `db.create_all()` (new columns on existing tables require manual ALTER or migration)
+- Tables auto-created via `db.create_all()` on startup; schema changes are tracked with Flask-Migrate (`migrations/`). Existing databases: `flask --app app db stamp head` once, then `flask --app app db upgrade`.
+
+## Testing
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```

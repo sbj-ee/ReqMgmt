@@ -1,0 +1,12 @@
+body { background-color: #f8f9fa; }
+.navbar { margin-bottom: 1.5rem; }
+.badge-priority-Critical { background-color: #dc3545; }
+.badge-priority-High { background-color: #fd7e14; }
+.badge-priority-Medium { background-color: #ffc107; color: #000; }
+.badge-priority-Low { background-color: #198754; }
+.badge-status-Draft { background-color: #6c757d; }
+.badge-status-Active { background-color: #0d6efd; }
+.badge-status-In-Review { background-color: #6f42c1; }
+.badge-status-Approved { background-color: #198754; }
+.badge-status-Deprecated { background-color: #dc3545; }
+.pre-wrap { white-space: pre-wrap; }

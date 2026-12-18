@@ -19,11 +19,12 @@
             {% for cat in categories %}
             <tr>
                 <td>{{ cat.name }}</td>
-                <td>{{ cat.requirements.count() }}</td>
+                <td>{{ requirement_counts.get(cat.id, 0) }}</td>
                 <td>
                     <a href="{{ url_for('category_edit', id=cat.id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
                     <form method="POST" action="{{ url_for('category_delete', id=cat.id) }}" class="d-inline"
-                          onsubmit="return confirm('Delete category {{ cat.name }}?')">
+                          data-confirm="Delete category {{ cat.name }}?">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                     </form>
                 </td>

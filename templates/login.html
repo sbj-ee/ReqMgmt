@@ -7,6 +7,7 @@
             <div class="card-body">
                 <h3 class="card-title text-center mb-4">Login</h3>
                 <form method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="mb-3">
                         <label for="username" class="form-label">Username</label>
                         <input type="text" class="form-control" id="username" name="username" required autofocus>
@@ -17,9 +18,11 @@
                     </div>
                     <button type="submit" class="btn btn-primary w-100">Login</button>
                 </form>
+                {% if registration_open %}
                 <p class="text-center mt-3">
-                    Don't have an account? <a href="{{ url_for('register') }}">Register</a>
+                    No accounts exist yet. <a href="{{ url_for('register') }}">Create the administrator account</a>
                 </p>
+                {% endif %}
             </div>
         </div>
     </div>
