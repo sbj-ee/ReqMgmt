@@ -9,6 +9,7 @@
     <div class="card-body">
         <h3>{{ 'Edit' if edit_user else 'New' }} User</h3>
         <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="row">
                 <div class="col-md-4 mb-3">
                     <label for="username" class="form-label">Username</label>
@@ -32,7 +33,8 @@
             <div class="mb-3">
                 <label for="password" class="form-label">Password{% if edit_user %} (leave blank to keep current){% endif %}</label>
                 <input type="password" class="form-control" id="password" name="password"
-                       {{ '' if edit_user else 'required' }}>
+                       {{ '' if edit_user else 'required' }} minlength="{{ min_password_length }}">
+                <div class="form-text">At least {{ min_password_length }} characters.</div>
             </div>
             <button type="submit" class="btn btn-primary">{{ 'Update' if edit_user else 'Create' }}</button>
             <a href="{{ url_for('users') }}" class="btn btn-outline-secondary">Cancel</a>

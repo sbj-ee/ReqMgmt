@@ -1,0 +1,23 @@
+# Example systemd unit for running ReqMgmt with Gunicorn behind a reverse proxy.
+# Copy to /etc/systemd/system/reqmgmt.service and adjust paths and user.
+
+[Unit]
+Description=ReqMgmt requirements manager
+After=network.target mariadb.service
+
+[Service]
+Type=simple
+User=reqmgmt
+Group=reqmgmt
+WorkingDirectory=/opt/reqmgmt
+EnvironmentFile=/opt/reqmgmt/.env
+Environment=FLASK_CONFIG=production
+# Bind to localhost only; the reverse proxy terminates TLS and forwards requests.
+ExecStart=/opt/reqmgmt/venv/bin/gunicorn --bind 127.0.0.1:5003 --workers 3 wsgi:app
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
