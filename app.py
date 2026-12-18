@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import pymysql
+import sqlalchemy as sa
 from flask import (
     Flask,
     Response,
@@ -32,6 +33,7 @@ from flask_login import (
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
@@ -39,6 +41,24 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import DEFAULT_CONFIG_NAME, config, env_bool
+from rm import (
+    ALLOWED_LINK_TYPES,
+    ALLOWED_WORKFLOW_STATUSES,
+    CREATION_STATUSES,
+    LINK_TYPE_LABELS,
+    LINK_TYPES,
+    UNASSIGNED_PROJECT_KEY,
+    WORKFLOW_STATUSES,
+    allowed_transitions,
+    build_requirement_tree,
+    can_transition,
+    compute_revision_diff,
+    derive_project_key,
+    format_req_key,
+    normalize_project_key,
+    validate_project_key,
+    would_create_cycle,
+)
 
 db = SQLAlchemy()
 login_manager = LoginManager()
@@ -59,7 +79,12 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     role = db.Column(db.String(20), default="user")
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
-    requirements = db.relationship("Requirement", backref="author", lazy="dynamic")
+    requirements = db.relationship(
+        "Requirement",
+        foreign_keys="Requirement.author_id",
+        backref="author",
+        lazy="dynamic",
+    )
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -74,8 +99,13 @@ class User(UserMixin, db.Model):
 
 class Project(db.Model):
     __tablename__ = "projects"
+    __table_args__ = (
+        db.UniqueConstraint("key", name="uq_projects_key"),
+    )
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), unique=True, nullable=False)
+    key = db.Column(db.String(12), nullable=False)
+    next_req_seq = db.Column(db.Integer, nullable=False, default=1, server_default="1")
     description = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
@@ -89,7 +119,14 @@ class Category(db.Model):
 
 class Requirement(db.Model):
     __tablename__ = "requirements"
+    __table_args__ = (
+        db.UniqueConstraint("req_key", name="uq_requirements_req_key"),
+        db.Index("ix_requirements_req_key", "req_key"),
+        db.Index("ix_requirements_is_deleted", "is_deleted"),
+        db.Index("ix_requirements_parent_id", "parent_id"),
+    )
     id = db.Column(db.Integer, primary_key=True)
+    req_key = db.Column(db.String(32), nullable=False)
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)
     category_id = db.Column(db.Integer, db.ForeignKey("categories.id"))
@@ -98,6 +135,26 @@ class Requirement(db.Model):
     priority = db.Column(db.String(20), default="Medium")
     status = db.Column(db.String(20), default="Draft")
     author_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    revision_number = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+    is_deleted = db.Column(db.Boolean, nullable=False, default=False, server_default=sa.false())
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_requirements_deleted_by_id"),
+        nullable=True,
+    )
+    approved_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_requirements_approved_by_id"),
+        nullable=True,
+    )
+    approved_at = db.Column(db.DateTime, nullable=True)
+    parent_id = db.Column(
+        db.Integer,
+        db.ForeignKey("requirements.id", name="fk_requirements_parent_id"),
+        nullable=True,
+    )
+    sort_order = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(
         db.DateTime,
@@ -105,19 +162,212 @@ class Requirement(db.Model):
         onupdate=lambda: datetime.now(timezone.utc),
     )
 
+    deleted_by = db.relationship("User", foreign_keys=[deleted_by_id])
+    approved_by = db.relationship("User", foreign_keys=[approved_by_id])
+    parent = db.relationship(
+        "Requirement",
+        remote_side=[id],
+        foreign_keys=[parent_id],
+        backref=db.backref("children", lazy="dynamic"),
+    )
+
     PRIORITIES = ["Critical", "High", "Medium", "Low"]
-    STATUSES = ["Draft", "Active", "In Review", "Approved", "Deprecated"]
+    STATUSES = WORKFLOW_STATUSES
+
+
+class RequirementRevision(db.Model):
+    __tablename__ = "requirement_revisions"
+    __table_args__ = (
+        db.UniqueConstraint("requirement_id", "revision_number", name="uq_req_revisions_req_rev"),
+        db.Index("ix_req_revisions_requirement_id", "requirement_id"),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    requirement_id = db.Column(
+        db.Integer,
+        db.ForeignKey("requirements.id", name="fk_req_revisions_requirement_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    revision_number = db.Column(db.Integer, nullable=False)
+    action = db.Column(db.String(32), nullable=False)
+    title = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    category_id = db.Column(
+        db.Integer,
+        db.ForeignKey("categories.id", name="fk_req_revisions_category_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    priority = db.Column(db.String(20), nullable=True)
+    status = db.Column(db.String(20), nullable=True)
+    parent_id = db.Column(
+        db.Integer,
+        db.ForeignKey("requirements.id", name="fk_req_revisions_parent_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    change_rationale = db.Column(db.Text, nullable=True)
+    changed_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_req_revisions_changed_by_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+    requirement = db.relationship(
+        "Requirement",
+        foreign_keys=[requirement_id],
+        backref=db.backref(
+            "revisions",
+            lazy="dynamic",
+            order_by="RequirementRevision.revision_number.desc()",
+            cascade="all, delete-orphan",
+        ),
+    )
+    changed_by = db.relationship("User", foreign_keys=[changed_by_id])
+    category_ref = db.relationship("Category", foreign_keys=[category_id])
+    parent_ref = db.relationship("Requirement", foreign_keys=[parent_id])
+
+
+class RequirementLink(db.Model):
+    __tablename__ = "requirement_links"
+    __table_args__ = (
+        db.UniqueConstraint("source_id", "target_id", "link_type", name="uq_req_links_src_tgt_type"),
+        db.Index("ix_req_links_source_id", "source_id"),
+        db.Index("ix_req_links_target_id", "target_id"),
+        db.Index("ix_req_links_is_suspect", "is_suspect"),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    source_id = db.Column(
+        db.Integer,
+        db.ForeignKey("requirements.id", name="fk_req_links_source_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    target_id = db.Column(
+        db.Integer,
+        db.ForeignKey("requirements.id", name="fk_req_links_target_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    link_type = db.Column(db.String(32), nullable=False)
+    is_suspect = db.Column(db.Boolean, nullable=False, default=False, server_default=sa.false())
+    suspect_reason = db.Column(db.String(255), nullable=True)
+    suspect_at = db.Column(db.DateTime, nullable=True)
+    created_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_req_links_created_by_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+    cleared_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_req_links_cleared_by_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    cleared_at = db.Column(db.DateTime, nullable=True)
+
+    source = db.relationship(
+        "Requirement",
+        foreign_keys=[source_id],
+        backref=db.backref("outgoing_links", lazy="dynamic", cascade="all, delete-orphan"),
+    )
+    target = db.relationship(
+        "Requirement",
+        foreign_keys=[target_id],
+        backref=db.backref("incoming_links", lazy="dynamic", cascade="all, delete-orphan"),
+    )
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    cleared_by = db.relationship("User", foreign_keys=[cleared_by_id])
 
 
 ALLOWED_PRIORITIES = frozenset(Requirement.PRIORITIES)
-ALLOWED_STATUSES = frozenset(Requirement.STATUSES)
+ALLOWED_STATUSES = ALLOWED_WORKFLOW_STATUSES
 ALLOWED_ROLES = frozenset({"admin", "user"})
 
 REQUIREMENT_LOADS = (
     joinedload(Requirement.project_ref),
     joinedload(Requirement.category_ref),
     joinedload(Requirement.author),
+    joinedload(Requirement.parent),
+    joinedload(Requirement.approved_by),
 )
+
+
+def _next_unassigned_seq(session, pending_keys):
+    """Return the next unused integer sequence for GEN-REQ-NNNN."""
+    prefix = f"{UNASSIGNED_PROJECT_KEY}-REQ-"
+    existing = [
+        row[0]
+        for row in session.query(Requirement.req_key)
+        .filter(Requirement.req_key.like(f"{prefix}%"))
+        .all()
+    ]
+    existing.extend(k for k in pending_keys if k.startswith(prefix))
+    max_seq = 0
+    for key in existing:
+        tail = key[len(prefix) :]
+        if tail.isdigit():
+            max_seq = max(max_seq, int(tail))
+    return max_seq + 1
+
+
+@event.listens_for(db.session, "before_flush")
+def _auto_assign_keys(session, flush_context, instances):
+    """Ensure new Project.key and Requirement.req_key values are always assigned."""
+    new_projects = [obj for obj in session.new if isinstance(obj, Project)]
+    if new_projects:
+        existing_proj_keys = {
+            row[0] for row in session.query(Project.key).all() if row[0]
+        }
+        for proj in new_projects:
+            if proj.next_req_seq is None:
+                proj.next_req_seq = 1
+            if proj.key:
+                proj.key = normalize_project_key(proj.key)
+            else:
+                proj.key = derive_project_key(proj.name, existing_proj_keys)
+            existing_proj_keys.add(proj.key)
+
+    new_reqs = [obj for obj in session.new if isinstance(obj, Requirement)]
+    if new_reqs:
+        pending_req_keys = {r.req_key for r in new_reqs if r.req_key}
+        for req in new_reqs:
+            if req.revision_number is None:
+                req.revision_number = 1
+            if req.is_deleted is None:
+                req.is_deleted = False
+            if req.sort_order is None:
+                req.sort_order = 0
+            if req.req_key:
+                continue
+
+            proj = req.project_ref
+            if proj is None and req.project_id is not None:
+                proj = session.get(Project, req.project_id)
+
+            if proj is not None:
+                if not proj.key:
+                    existing_proj_keys = {
+                        row[0] for row in session.query(Project.key).all() if row[0]
+                    }
+                    proj.key = derive_project_key(proj.name, existing_proj_keys)
+                seq = proj.next_req_seq or 1
+                candidate = format_req_key(proj.key, seq)
+                while (
+                    candidate in pending_req_keys
+                    or session.query(Requirement.id)
+                    .filter_by(req_key=candidate)
+                    .first()
+                    is not None
+                ):
+                    seq += 1
+                    candidate = format_req_key(proj.key, seq)
+                req.req_key = candidate
+                proj.next_req_seq = seq + 1
+            else:
+                seq = _next_unassigned_seq(session, pending_req_keys)
+                req.req_key = format_req_key(UNASSIGNED_PROJECT_KEY, seq)
+            pending_req_keys.add(req.req_key)
 
 
 @login_manager.user_loader
@@ -211,6 +461,75 @@ def validate_email(email):
 
 def admin_count():
     return User.query.filter_by(role="admin").count()
+
+
+def record_revision(req, action, user_id, rationale=None, increment=True):
+    """Record a RequirementRevision snapshot for req.
+
+    For initial creation pass increment=False (revision_number is already 1).
+    """
+    if increment:
+        req.revision_number = (req.revision_number or 0) + 1
+    else:
+        req.revision_number = req.revision_number or 1
+
+    db.session.flush()
+    rev = RequirementRevision(
+        requirement_id=req.id,
+        revision_number=req.revision_number,
+        action=action,
+        title=req.title,
+        description=req.description,
+        category_id=req.category_id,
+        priority=req.priority,
+        status=req.status,
+        parent_id=req.parent_id,
+        change_rationale=(rationale or "").strip() or None,
+        changed_by_id=user_id,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.session.add(rev)
+    return rev
+
+
+def flag_suspect_links(req, reason):
+    """Mark all trace links attached to req as suspect."""
+    now = datetime.now(timezone.utc)
+    links = RequirementLink.query.filter(
+        db.or_(RequirementLink.source_id == req.id, RequirementLink.target_id == req.id)
+    ).all()
+    for link in links:
+        link.is_suspect = True
+        link.suspect_reason = reason[:255]
+        link.suspect_at = now
+        link.cleared_by_id = None
+        link.cleared_at = None
+    return len(links)
+
+
+def suspect_link_counts(req_ids):
+    """Return {req_id: suspect_link_count} in one query (avoids N+1)."""
+    if not req_ids:
+        return {}
+    id_set = set(req_ids)
+    counts = defaultdict(int)
+    rows = (
+        db.session.query(RequirementLink.source_id, RequirementLink.target_id)
+        .filter(
+            RequirementLink.is_suspect.is_(True),
+            db.or_(
+                RequirementLink.source_id.in_(id_set),
+                RequirementLink.target_id.in_(id_set),
+            ),
+        )
+        .all()
+    )
+    for src_id, tgt_id in rows:
+        if src_id in id_set:
+            counts[src_id] += 1
+        if tgt_id in id_set:
+            counts[tgt_id] += 1
+    return dict(counts)
 
 
 class SlidingWindowRateLimiter:
@@ -411,6 +730,7 @@ def register_hooks(app):
             "registration_open": registration_open,
             "min_password_length": app.config.get("MIN_PASSWORD_LENGTH", 8),
             "app_version": app.config.get("APP_VERSION", "unknown"),
+            "link_type_labels": LINK_TYPE_LABELS,
         }
 
     @app.errorhandler(CSRFError)
@@ -443,6 +763,14 @@ def register_hooks(app):
 
 ITEMS_PER_PAGE = 20
 
+SORT_COLUMNS = {
+    "req_key": Requirement.req_key,
+    "title": Requirement.title,
+    "priority": Requirement.priority,
+    "status": Requirement.status,
+    "updated_at": Requirement.updated_at,
+}
+
 
 def register_routes(app):
 
@@ -450,14 +778,17 @@ def register_routes(app):
         return app.config.get("MIN_PASSWORD_LENGTH", 8)
 
     def requirement_filters_query():
-        """Build the filtered requirements query shared by the list and export."""
-        query = Requirement.query.options(*REQUIREMENT_LOADS)
+        """Build the filtered active requirements query shared by list and export."""
+        query = Requirement.query.options(*REQUIREMENT_LOADS).filter(
+            Requirement.is_deleted.is_(False)
+        )
 
         search = request.args.get("q", "").strip()
         if search:
             pattern = f"%{escape_like(search)}%"
             query = query.filter(
                 db.or_(
+                    Requirement.req_key.ilike(pattern, escape="\\"),
                     Requirement.title.ilike(pattern, escape="\\"),
                     Requirement.description.ilike(pattern, escape="\\"),
                 )
@@ -479,12 +810,41 @@ def register_routes(app):
         if project:
             query = query.filter_by(project_id=project)
 
+        suspect = request.args.get("suspect", "")
+        if suspect == "1":
+            suspect_src = db.session.query(RequirementLink.source_id).filter(
+                RequirementLink.is_suspect.is_(True)
+            )
+            suspect_tgt = db.session.query(RequirementLink.target_id).filter(
+                RequirementLink.is_suspect.is_(True)
+            )
+            query = query.filter(
+                db.or_(
+                    Requirement.id.in_(suspect_src),
+                    Requirement.id.in_(suspect_tgt),
+                )
+            )
+
+        sort = request.args.get("sort", "updated_at")
+        if sort not in SORT_COLUMNS:
+            sort = "updated_at"
+        sort_dir = request.args.get("dir", "desc" if sort == "updated_at" else "asc")
+        if sort_dir not in ("asc", "desc"):
+            sort_dir = "desc" if sort == "updated_at" else "asc"
+
+        col = SORT_COLUMNS[sort]
+        order_expr = col.asc() if sort_dir == "asc" else col.desc()
+        query = query.order_by(order_expr, Requirement.id.asc())
+
         filters = {
             "q": search,
             "status": status,
             "category": category,
             "priority": priority,
             "project": project,
+            "suspect": suspect,
+            "sort": sort,
+            "dir": sort_dir,
         }
         return query, filters
 
@@ -501,34 +861,143 @@ def register_routes(app):
             flash(message, "danger")
             return False
 
-    def requirement_form_values():
+    def validate_parent(parent_id, project_id, req_id=None):
+        """Validate parent_id for same-project, non-deleted, and cycle safety."""
+        if parent_id is None:
+            return None
+        if req_id is not None and parent_id == req_id:
+            return "A requirement cannot be its own parent."
+        parent = db.session.get(Requirement, parent_id)
+        if parent is None or parent.is_deleted:
+            return "Selected parent requirement does not exist."
+        if project_id is None or parent.project_id != project_id:
+            return "Parent requirement must belong to the same project."
+        rows = (
+            db.session.query(Requirement.id, Requirement.parent_id)
+            .filter(
+                Requirement.project_id == project_id,
+                Requirement.is_deleted.is_(False),
+            )
+            .all()
+        )
+        parent_lookup = {rid: pid for rid, pid in rows}
+        if would_create_cycle(req_id, parent_id, parent_lookup):
+            return "Cannot set parent: this would create a circular hierarchy."
+        return None
+
+    def requirement_form_values(existing_req=None):
         """Read and validate requirement form fields."""
+        raw_sort_order = request.form.get("sort_order", "0").strip()
+        sort_order_err = None
+        if raw_sort_order == "":
+            sort_order = existing_req.sort_order if existing_req else 0
+        else:
+            try:
+                sort_order = int(raw_sort_order)
+            except ValueError:
+                sort_order = 0
+                sort_order_err = "Sort order must be an integer."
+
+        project_id = (
+            existing_req.project_id
+            if existing_req is not None
+            else (request.form.get("project_id", type=int) or None)
+        )
+        if existing_req is not None:
+            submitted_status = request.form.get("status", "").strip()
+            status_val = submitted_status if submitted_status else existing_req.status
+        else:
+            status_val = request.form.get("status", "").strip()
+
         values = {
             "title": request.form.get("title", "").strip(),
             "description": request.form.get("description", "").strip(),
             "category_id": request.form.get("category_id", type=int) or None,
-            "project_id": request.form.get("project_id", type=int) or None,
+            "project_id": project_id,
+            "parent_id": request.form.get("parent_id", type=int) or None,
+            "sort_order": sort_order,
             "priority": request.form.get("priority", ""),
-            "status": request.form.get("status", ""),
+            "status": status_val,
+            "change_rationale": request.form.get("change_rationale", "").strip(),
         }
         errors = []
+        http_status = 400
+
         if not values["title"]:
             errors.append("Title is required.")
         elif len(values["title"]) > 200:
             errors.append("Title must be 200 characters or fewer.")
         if values["priority"] not in ALLOWED_PRIORITIES:
             errors.append("Invalid priority.")
-        if values["status"] not in ALLOWED_STATUSES:
-            errors.append("Invalid status.")
+        if sort_order_err:
+            errors.append(sort_order_err)
+
+        if existing_req is None:
+            if values["status"] not in ALLOWED_STATUSES:
+                errors.append("Invalid status.")
+            elif values["status"] not in CREATION_STATUSES:
+                errors.append(
+                    "New requirements must start in Draft or In Review status."
+                )
+        else:
+            submitted_project_id = request.form.get("project_id", type=int) or None
+            if (
+                "project_id" in request.form
+                and submitted_project_id != existing_req.project_id
+            ):
+                errors.append(
+                    "Project cannot be changed after creation to preserve stable requirement IDs."
+                )
+            if values["status"] not in ALLOWED_STATUSES:
+                errors.append("Invalid status.")
+            elif values["status"] != existing_req.status:
+                ok, reason, code = can_transition(
+                    existing_req.status,
+                    values["status"],
+                    is_author=(existing_req.author_id == current_user.id),
+                    is_admin=current_user.is_admin,
+                )
+                if not ok:
+                    errors.append(reason)
+                    if code == 403:
+                        http_status = 403
+
         if values["category_id"] and db.session.get(Category, values["category_id"]) is None:
             errors.append("Selected category does not exist.")
-        if values["project_id"] and db.session.get(Project, values["project_id"]) is None:
+        if (
+            existing_req is None
+            and values["project_id"]
+            and db.session.get(Project, values["project_id"]) is None
+        ):
             errors.append("Selected project does not exist.")
-        return values, errors
+
+        parent_err = validate_parent(
+            values["parent_id"],
+            values["project_id"],
+            req_id=existing_req.id if existing_req is not None else None,
+        )
+        if parent_err:
+            errors.append(parent_err)
+
+        return values, errors, http_status
 
     def render_requirement_form(requirement, submitted=None, status_code=200):
         categories = Category.query.order_by(Category.name).all()
         projects = Project.query.order_by(Project.name).all()
+        active_project_id = (
+            submitted.get("project_id")
+            if submitted is not None
+            else (requirement.project_id if requirement is not None else None)
+        )
+        parent_query = Requirement.query.filter(Requirement.is_deleted.is_(False))
+        if requirement is not None:
+            parent_query = parent_query.filter(Requirement.id != requirement.id)
+        if active_project_id is not None:
+            parent_query = parent_query.filter(Requirement.project_id == active_project_id)
+        elif requirement is not None:
+            parent_query = parent_query.filter(sa.false())
+        parent_candidates = parent_query.order_by(Requirement.req_key.asc()).all()
+
         return (
             render_template(
                 "requirement_form.html",
@@ -536,7 +1005,8 @@ def register_routes(app):
                 submitted=submitted,
                 categories=categories,
                 projects=projects,
-                statuses=Requirement.STATUSES,
+                parent_candidates=parent_candidates,
+                statuses=CREATION_STATUSES if requirement is None else Requirement.STATUSES,
                 priorities=Requirement.PRIORITIES,
             ),
             status_code,
@@ -657,8 +1127,9 @@ def register_routes(app):
     def index():
         page = request.args.get("page", 1, type=int)
         query, filters = requirement_filters_query()
-        query = query.order_by(Requirement.updated_at.desc())
         pagination = query.paginate(page=page, per_page=ITEMS_PER_PAGE, error_out=False)
+        req_ids = [r.id for r in pagination.items]
+        s_counts = suspect_link_counts(req_ids)
 
         categories = Category.query.order_by(Category.name).all()
         projects = Project.query.order_by(Project.name).all()
@@ -671,37 +1142,144 @@ def register_routes(app):
             statuses=Requirement.STATUSES,
             priorities=Requirement.PRIORITIES,
             filters=filters,
+            suspect_counts=s_counts,
         )
+
+    @app.route("/requirements/trash")
+    @login_required
+    def requirements_trash():
+        query = Requirement.query.options(*REQUIREMENT_LOADS).filter(
+            Requirement.is_deleted.is_(True)
+        )
+        if not current_user.is_admin:
+            query = query.filter(Requirement.author_id == current_user.id)
+        deleted_reqs = query.order_by(Requirement.deleted_at.desc(), Requirement.id.desc()).all()
+        return render_template("trash.html", requirements=deleted_reqs)
 
     @app.route("/requirement/new", methods=["GET", "POST"])
     @login_required
     def requirement_new():
         if request.method == "POST":
-            values, errors = requirement_form_values()
+            values, errors, http_status = requirement_form_values(existing_req=None)
             if errors:
                 for e in errors:
                     flash(e, "danger")
-                return render_requirement_form(None, submitted=values, status_code=400)
+                return render_requirement_form(None, submitted=values, status_code=http_status)
             req = Requirement(
                 title=values["title"],
                 description=values["description"],
                 category_id=values["category_id"],
                 project_id=values["project_id"],
+                parent_id=values["parent_id"],
+                sort_order=values["sort_order"],
                 priority=values["priority"],
                 status=values["status"],
                 author_id=current_user.id,
+                revision_number=1,
             )
             db.session.add(req)
+            db.session.flush()
+            record_revision(
+                req,
+                action="created",
+                user_id=current_user.id,
+                rationale=values["change_rationale"],
+                increment=False,
+            )
             db.session.commit()
-            flash("Requirement created.", "success")
+            flash(f"Requirement {req.req_key} created.", "success")
             return redirect(url_for("requirement_view", id=req.id))
-        return render_requirement_form(None)
+
+        prefill = None
+        pre_proj = request.args.get("project_id", type=int)
+        pre_parent = request.args.get("parent_id", type=int)
+        if pre_proj or pre_parent:
+            if pre_parent and not pre_proj:
+                p_obj = db.session.get(Requirement, pre_parent)
+                if p_obj and not p_obj.is_deleted:
+                    pre_proj = p_obj.project_id
+            prefill = {
+                "title": "",
+                "description": "",
+                "category_id": None,
+                "project_id": pre_proj,
+                "parent_id": pre_parent,
+                "sort_order": 0,
+                "priority": "Medium",
+                "status": "Draft",
+                "change_rationale": "",
+            }
+        return render_requirement_form(None, submitted=prefill)
 
     @app.route("/requirement/<int:id>")
     @login_required
     def requirement_view(id):
-        req = db.session.get(Requirement, id) or abort(404)
-        return render_template("requirement.html", requirement=req)
+        req = (
+            Requirement.query.options(
+                *REQUIREMENT_LOADS,
+                joinedload(Requirement.deleted_by),
+            )
+            .filter_by(id=id)
+            .first()
+            or abort(404)
+        )
+        can_manage = current_user.is_admin or current_user.id == req.author_id
+        transitions = (
+            []
+            if req.is_deleted
+            else allowed_transitions(
+                req.status,
+                is_author=(req.author_id == current_user.id),
+                is_admin=current_user.is_admin,
+            )
+        )
+        children = (
+            Requirement.query.filter(
+                Requirement.parent_id == req.id,
+                Requirement.is_deleted.is_(False),
+            )
+            .order_by(Requirement.sort_order.asc(), Requirement.req_key.asc())
+            .all()
+        )
+        outgoing = (
+            RequirementLink.query.options(
+                joinedload(RequirementLink.target),
+                joinedload(RequirementLink.cleared_by),
+            )
+            .filter(RequirementLink.source_id == req.id)
+            .order_by(RequirementLink.id.asc())
+            .all()
+        )
+        incoming = (
+            RequirementLink.query.options(
+                joinedload(RequirementLink.source),
+                joinedload(RequirementLink.cleared_by),
+            )
+            .filter(RequirementLink.target_id == req.id)
+            .order_by(RequirementLink.id.asc())
+            .all()
+        )
+        link_candidates = (
+            Requirement.query.filter(
+                Requirement.is_deleted.is_(False),
+                Requirement.id != req.id,
+            )
+            .order_by(Requirement.req_key.asc())
+            .all()
+        )
+        revision_count = req.revisions.count()
+        return render_template(
+            "requirement.html",
+            requirement=req,
+            can_manage=can_manage,
+            transitions=transitions,
+            children=children,
+            outgoing_links=outgoing,
+            incoming_links=incoming,
+            link_candidates=link_candidates,
+            link_types=LINK_TYPES,
+            revision_count=revision_count,
+        )
 
     @app.route("/requirement/<int:id>/edit", methods=["GET", "POST"])
     @login_required
@@ -709,23 +1287,129 @@ def register_routes(app):
         req = db.session.get(Requirement, id) or abort(404)
         if req.author_id != current_user.id and not current_user.is_admin:
             abort(403)
+        if req.is_deleted:
+            flash("Restore this requirement before editing it.", "warning")
+            return redirect(url_for("requirement_view", id=req.id))
 
         if request.method == "POST":
-            values, errors = requirement_form_values()
+            values, errors, http_status = requirement_form_values(existing_req=req)
             if errors:
                 for e in errors:
                     flash(e, "danger")
-                return render_requirement_form(req, submitted=values, status_code=400)
+                return render_requirement_form(req, submitted=values, status_code=http_status)
+
+            content_changed = (
+                values["title"] != req.title
+                or values["description"] != (req.description or "")
+            )
+            substantive_changed = (
+                content_changed
+                or values["priority"] != req.priority
+                or values["category_id"] != req.category_id
+                or values["parent_id"] != req.parent_id
+            )
+            was_approved = req.status == "Approved"
+
             req.title = values["title"]
             req.description = values["description"]
             req.category_id = values["category_id"]
-            req.project_id = values["project_id"]
+            req.parent_id = values["parent_id"]
+            req.sort_order = values["sort_order"]
             req.priority = values["priority"]
-            req.status = values["status"]
+
+            rationale = values["change_rationale"]
+            auto_demoted = False
+            if was_approved and substantive_changed:
+                req.status = "Draft"
+                req.approved_by_id = None
+                req.approved_at = None
+                auto_demoted = True
+                note = "Auto-moved from Approved to Draft due to substantive edit."
+                rationale = f"{rationale} ({note})" if rationale else note
+            elif values["status"] != req.status:
+                req.status = values["status"]
+                if req.status == "Approved":
+                    req.approved_by_id = current_user.id
+                    req.approved_at = datetime.now(timezone.utc)
+                else:
+                    req.approved_by_id = None
+                    req.approved_at = None
+
+            record_revision(
+                req,
+                action="updated",
+                user_id=current_user.id,
+                rationale=rationale,
+                increment=True,
+            )
+
+            flagged = 0
+            if content_changed:
+                flagged = flag_suspect_links(
+                    req, f"Updated {req.req_key} to rev {req.revision_number}"
+                )
+
             db.session.commit()
-            flash("Requirement updated.", "success")
+
+            if auto_demoted:
+                flash(
+                    "Approved requirement was modified and automatically moved back to Draft for re-review.",
+                    "warning",
+                )
+            if flagged:
+                flash(
+                    f"Requirement updated ({flagged} connected trace link(s) flagged as suspect).",
+                    "info",
+                )
+            elif not auto_demoted:
+                flash("Requirement updated.", "success")
             return redirect(url_for("requirement_view", id=req.id))
         return render_requirement_form(req)
+
+    @app.route("/requirement/<int:id>/transition", methods=["POST"])
+    @login_required
+    def requirement_transition(id):
+        req = db.session.get(Requirement, id) or abort(404)
+        if req.is_deleted:
+            flash("Cannot change status of a deleted requirement.", "danger")
+            return redirect(url_for("requirement_view", id=req.id))
+
+        target_status = request.form.get("target_status", "").strip()
+        rationale = request.form.get("change_rationale", "").strip()
+
+        ok, reason, code = can_transition(
+            req.status,
+            target_status,
+            is_author=(req.author_id == current_user.id),
+            is_admin=current_user.is_admin,
+        )
+        if not ok:
+            if code == 403:
+                abort(403)
+            flash(reason, "danger")
+            return redirect(url_for("requirement_view", id=req.id))
+
+        old_status = req.status
+        req.status = target_status
+        if target_status == "Approved":
+            req.approved_by_id = current_user.id
+            req.approved_at = datetime.now(timezone.utc)
+        elif old_status == "Approved" or target_status == "Draft":
+            req.approved_by_id = None
+            req.approved_at = None
+
+        transition_note = f"{old_status} -> {target_status}"
+        full_rationale = f"{transition_note}: {rationale}" if rationale else transition_note
+        record_revision(
+            req,
+            action="status_changed",
+            user_id=current_user.id,
+            rationale=full_rationale,
+            increment=True,
+        )
+        db.session.commit()
+        flash(f"Status changed from {old_status} to {target_status}.", "success")
+        return redirect(url_for("requirement_view", id=req.id))
 
     @app.route("/requirement/<int:id>/delete", methods=["POST"])
     @login_required
@@ -733,10 +1417,247 @@ def register_routes(app):
         req = db.session.get(Requirement, id) or abort(404)
         if req.author_id != current_user.id and not current_user.is_admin:
             abort(403)
-        db.session.delete(req)
+        if req.is_deleted:
+            flash("Requirement is already deleted.", "info")
+            return redirect(url_for("requirements_trash"))
+
+        rationale = request.form.get("change_rationale", "").strip()
+        req.is_deleted = True
+        req.deleted_at = datetime.now(timezone.utc)
+        req.deleted_by_id = current_user.id
+        record_revision(
+            req,
+            action="deleted",
+            user_id=current_user.id,
+            rationale=rationale or "Soft-deleted requirement.",
+            increment=True,
+        )
         db.session.commit()
-        flash("Requirement deleted.", "info")
+        flash(f"Requirement {req.req_key} moved to Trash.", "info")
         return redirect(url_for("index"))
+
+    @app.route("/requirement/<int:id>/restore", methods=["POST"])
+    @login_required
+    def requirement_restore(id):
+        req = db.session.get(Requirement, id) or abort(404)
+        if req.author_id != current_user.id and not current_user.is_admin:
+            abort(403)
+        if not req.is_deleted:
+            flash("Requirement is not deleted.", "info")
+            return redirect(url_for("requirement_view", id=req.id))
+
+        rationale = request.form.get("change_rationale", "").strip()
+        req.is_deleted = False
+        req.deleted_at = None
+        req.deleted_by_id = None
+        record_revision(
+            req,
+            action="restored",
+            user_id=current_user.id,
+            rationale=rationale or "Restored requirement from Trash.",
+            increment=True,
+        )
+        db.session.commit()
+        flash(f"Requirement {req.req_key} restored.", "success")
+        return redirect(url_for("requirement_view", id=req.id))
+
+    @app.route("/requirement/<int:id>/history")
+    @login_required
+    def requirement_history(id):
+        req = db.session.get(Requirement, id) or abort(404)
+        revisions = (
+            RequirementRevision.query.options(
+                joinedload(RequirementRevision.changed_by),
+                joinedload(RequirementRevision.category_ref),
+                joinedload(RequirementRevision.parent_ref),
+            )
+            .filter_by(requirement_id=req.id)
+            .order_by(RequirementRevision.revision_number.desc())
+            .all()
+        )
+        return render_template(
+            "requirement_history.html",
+            requirement=req,
+            revisions=revisions,
+        )
+
+    @app.route("/requirement/<int:id>/diff")
+    @login_required
+    def requirement_diff(id):
+        req = db.session.get(Requirement, id) or abort(404)
+        revisions = (
+            RequirementRevision.query.options(joinedload(RequirementRevision.changed_by))
+            .filter_by(requirement_id=req.id)
+            .order_by(RequirementRevision.revision_number.asc())
+            .all()
+        )
+        if len(revisions) < 2:
+            flash("At least two revisions are required to view a diff.", "info")
+            return redirect(url_for("requirement_history", id=req.id))
+
+        by_num = {r.revision_number: r for r in revisions}
+        to_num = request.args.get("to_rev", type=int) or revisions[-1].revision_number
+        from_num = request.args.get("from_rev", type=int)
+        if from_num is None:
+            earlier = [r.revision_number for r in revisions if r.revision_number < to_num]
+            from_num = earlier[-1] if earlier else revisions[0].revision_number
+
+        old_rev = by_num.get(from_num) or abort(404)
+        new_rev = by_num.get(to_num) or abort(404)
+
+        cat_ids = {c for c in (old_rev.category_id, new_rev.category_id) if c}
+        cat_names = (
+            dict(
+                db.session.query(Category.id, Category.name)
+                .filter(Category.id.in_(cat_ids))
+                .all()
+            )
+            if cat_ids
+            else {}
+        )
+        parent_ids = {p for p in (old_rev.parent_id, new_rev.parent_id) if p}
+        parent_keys = (
+            dict(
+                db.session.query(Requirement.id, Requirement.req_key)
+                .filter(Requirement.id.in_(parent_ids))
+                .all()
+            )
+            if parent_ids
+            else {}
+        )
+        diff = compute_revision_diff(
+            old_rev,
+            new_rev,
+            category_names=cat_names,
+            req_keys=parent_keys,
+        )
+        return render_template(
+            "requirement_diff.html",
+            requirement=req,
+            revisions=list(reversed(revisions)),
+            old_rev=old_rev,
+            new_rev=new_rev,
+            diff=diff,
+        )
+
+    # -- Traceability & Suspect Links ---------------------------------------
+
+    @app.route("/requirement/<int:id>/links", methods=["POST"])
+    @login_required
+    def requirement_link_add(id):
+        req = db.session.get(Requirement, id) or abort(404)
+        if req.author_id != current_user.id and not current_user.is_admin:
+            abort(403)
+        if req.is_deleted:
+            flash("Cannot add links to a deleted requirement.", "danger")
+            return redirect(url_for("requirement_view", id=req.id))
+
+        target_id = request.form.get("target_id", type=int)
+        link_type = request.form.get("link_type", "").strip()
+
+        if link_type not in ALLOWED_LINK_TYPES:
+            flash("Invalid link type.", "danger")
+            return redirect(url_for("requirement_view", id=req.id))
+        if not target_id:
+            flash("Please select a target requirement.", "danger")
+            return redirect(url_for("requirement_view", id=req.id))
+        if target_id == req.id:
+            flash("A requirement cannot link to itself.", "danger")
+            return redirect(url_for("requirement_view", id=req.id))
+
+        target = db.session.get(Requirement, target_id)
+        if target is None or target.is_deleted:
+            flash("Target requirement does not exist.", "danger")
+            return redirect(url_for("requirement_view", id=req.id))
+
+        existing = RequirementLink.query.filter_by(
+            source_id=req.id, target_id=target.id, link_type=link_type
+        ).first()
+        if existing:
+            flash("This trace link already exists.", "warning")
+            return redirect(url_for("requirement_view", id=req.id))
+
+        link = RequirementLink(
+            source_id=req.id,
+            target_id=target.id,
+            link_type=link_type,
+            created_by_id=current_user.id,
+        )
+        db.session.add(link)
+        if not commit_or_flash("This trace link already exists."):
+            return redirect(url_for("requirement_view", id=req.id))
+        flash(
+            f"Added {LINK_TYPE_LABELS[link_type]} link to {target.req_key}.",
+            "success",
+        )
+        return redirect(url_for("requirement_view", id=req.id))
+
+    @app.route("/link/<int:link_id>/delete", methods=["POST"])
+    @login_required
+    def requirement_link_delete(link_id):
+        link = db.session.get(RequirementLink, link_id) or abort(404)
+        source = db.session.get(Requirement, link.source_id)
+        target = db.session.get(Requirement, link.target_id)
+        is_owner = (
+            (source and source.author_id == current_user.id)
+            or (target and target.author_id == current_user.id)
+        )
+        if not current_user.is_admin and not is_owner:
+            abort(403)
+        next_url = safe_next_url(
+            request.form.get("next"),
+            url_for("requirement_view", id=link.source_id),
+        )
+        db.session.delete(link)
+        db.session.commit()
+        flash("Trace link removed.", "info")
+        return redirect(next_url)
+
+    @app.route("/link/<int:link_id>/clear-suspect", methods=["POST"])
+    @login_required
+    def requirement_link_clear_suspect(link_id):
+        link = db.session.get(RequirementLink, link_id) or abort(404)
+        source = db.session.get(Requirement, link.source_id)
+        target = db.session.get(Requirement, link.target_id)
+        is_owner = (
+            (source and source.author_id == current_user.id)
+            or (target and target.author_id == current_user.id)
+        )
+        if not current_user.is_admin and not is_owner:
+            abort(403)
+
+        link.is_suspect = False
+        link.cleared_by_id = current_user.id
+        link.cleared_at = datetime.now(timezone.utc)
+        db.session.commit()
+        flash("Suspect link marked as reviewed.", "success")
+        next_url = safe_next_url(
+            request.form.get("next"),
+            url_for("requirement_view", id=link.source_id),
+        )
+        return redirect(next_url)
+
+    @app.route("/links/suspect")
+    @login_required
+    def suspect_links():
+        src_alias = sa.orm.aliased(Requirement)
+        tgt_alias = sa.orm.aliased(Requirement)
+        links = (
+            RequirementLink.query.options(
+                joinedload(RequirementLink.source),
+                joinedload(RequirementLink.target),
+            )
+            .join(src_alias, RequirementLink.source_id == src_alias.id)
+            .join(tgt_alias, RequirementLink.target_id == tgt_alias.id)
+            .filter(
+                RequirementLink.is_suspect.is_(True),
+                src_alias.is_deleted.is_(False),
+                tgt_alias.is_deleted.is_(False),
+            )
+            .order_by(RequirementLink.suspect_at.desc(), RequirementLink.id.desc())
+            .all()
+        )
+        return render_template("suspect_links.html", links=links)
 
     # -- Export -------------------------------------------------------------
 
@@ -744,13 +1665,33 @@ def register_routes(app):
     @login_required
     def export_csv():
         query, _filters = requirement_filters_query()
-        requirements = query.order_by(Requirement.updated_at.desc()).all()
+        requirements = query.all()
+        s_counts = suspect_link_counts([r.id for r in requirements])
 
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(["ID", "Title", "Description", "Project", "Category", "Priority", "Status", "Author", "Created", "Updated"])
+        writer.writerow(
+            [
+                "Req Key",
+                "ID",
+                "Title",
+                "Description",
+                "Project",
+                "Category",
+                "Priority",
+                "Status",
+                "Author",
+                "Parent Req Key",
+                "Revision",
+                "Approved By",
+                "Suspect Links",
+                "Created",
+                "Updated",
+            ]
+        )
         for req in requirements:
             row = [
+                req.req_key,
                 req.id,
                 req.title,
                 req.description or "",
@@ -759,6 +1700,10 @@ def register_routes(app):
                 req.priority,
                 req.status,
                 req.author.username,
+                req.parent.req_key if req.parent else "",
+                req.revision_number,
+                req.approved_by.username if req.approved_by else "",
+                s_counts.get(req.id, 0),
                 req.created_at.strftime("%Y-%m-%d %H:%M") if req.created_at else "",
                 req.updated_at.strftime("%Y-%m-%d %H:%M") if req.updated_at else "",
             ]
@@ -790,6 +1735,7 @@ def register_routes(app):
         all_users = User.query.order_by(User.username).all()
         counts = dict(
             db.session.query(Requirement.author_id, db.func.count(Requirement.id))
+            .filter(Requirement.is_deleted.is_(False))
             .group_by(Requirement.author_id)
             .all()
         )
@@ -924,6 +1870,7 @@ def register_routes(app):
         all_categories = Category.query.order_by(Category.name).all()
         counts = dict(
             db.session.query(Requirement.category_id, db.func.count(Requirement.id))
+            .filter(Requirement.is_deleted.is_(False))
             .group_by(Requirement.category_id)
             .all()
         )
@@ -1003,6 +1950,7 @@ def register_routes(app):
         all_projects = Project.query.order_by(Project.name).all()
         counts = dict(
             db.session.query(Requirement.project_id, db.func.count(Requirement.id))
+            .filter(Requirement.is_deleted.is_(False))
             .group_by(Requirement.project_id)
             .all()
         )
@@ -1015,22 +1963,38 @@ def register_routes(app):
     def project_new():
         if request.method == "POST":
             name = request.form.get("name", "").strip()
+            raw_key = request.form.get("key", "").strip()
             err = project_name_error(name)
             if not err and Project.query.filter_by(name=name).first():
                 err = "Project name already exists."
+
+            if not err:
+                if raw_key:
+                    key = normalize_project_key(raw_key)
+                    err = validate_project_key(key)
+                    if not err and Project.query.filter_by(key=key).first():
+                        err = "Project key already exists."
+                else:
+                    existing_keys = {
+                        row[0] for row in db.session.query(Project.key).all() if row[0]
+                    }
+                    key = derive_project_key(name, existing_keys)
+
             if err:
                 flash(err, "danger")
                 return redirect(url_for("project_new"))
             proj = Project(
                 name=name,
+                key=key,
+                next_req_seq=1,
                 description=request.form.get("description", "").strip(),
             )
             db.session.add(proj)
-            if not commit_or_flash("Project name already exists."):
+            if not commit_or_flash("Project name already exists (or duplicate project key)."):
                 return redirect(url_for("project_new"))
-            flash("Project created.", "success")
+            flash(f"Project created ({proj.key}).", "success")
             return redirect(url_for("project_view", id=proj.id))
-        return render_template("project_form.html", project=None)
+        return render_template("project_form.html", project=None, key_locked=False)
 
     @app.route("/project/<int:id>")
     @login_required
@@ -1039,14 +2003,35 @@ def register_routes(app):
         page = request.args.get("page", 1, type=int)
         pagination = (
             proj.requirements.options(*REQUIREMENT_LOADS)
-            .order_by(Requirement.updated_at.desc())
+            .filter(Requirement.is_deleted.is_(False))
+            .order_by(Requirement.req_key.asc())
             .paginate(page=page, per_page=ITEMS_PER_PAGE, error_out=False)
         )
+        s_counts = suspect_link_counts([r.id for r in pagination.items])
         return render_template(
             "project.html",
             project=proj,
             requirements=pagination.items,
             pagination=pagination,
+            suspect_counts=s_counts,
+        )
+
+    @app.route("/project/<int:id>/tree")
+    @login_required
+    def project_tree(id):
+        proj = db.session.get(Project, id) or abort(404)
+        reqs = (
+            proj.requirements.options(*REQUIREMENT_LOADS)
+            .filter(Requirement.is_deleted.is_(False))
+            .all()
+        )
+        tree_nodes = build_requirement_tree(reqs)
+        s_counts = suspect_link_counts([r.id for r in reqs])
+        return render_template(
+            "project_tree.html",
+            project=proj,
+            tree_nodes=tree_nodes,
+            suspect_counts=s_counts,
         )
 
     @app.route("/project/<int:id>/edit", methods=["GET", "POST"])
@@ -1055,23 +2040,42 @@ def register_routes(app):
         if not current_user.is_admin:
             abort(403)
         proj = db.session.get(Project, id) or abort(404)
+        has_reqs = proj.requirements.count() > 0
         if request.method == "POST":
             new_name = request.form.get("name", "").strip()
+            raw_key = request.form.get("key", "").strip()
             err = project_name_error(new_name)
             if not err:
                 existing = Project.query.filter_by(name=new_name).first()
                 if existing and existing.id != proj.id:
                     err = "Project name already exists."
+
+            new_key = proj.key
+            if not err and raw_key:
+                normalized = normalize_project_key(raw_key)
+                if normalized != proj.key:
+                    if has_reqs:
+                        err = "Project key cannot be changed once requirements exist."
+                    else:
+                        err = validate_project_key(normalized)
+                        if not err:
+                            dup_key = Project.query.filter_by(key=normalized).first()
+                            if dup_key and dup_key.id != proj.id:
+                                err = "Project key already exists."
+                        if not err:
+                            new_key = normalized
+
             if err:
                 flash(err, "danger")
                 return redirect(url_for("project_edit", id=proj.id))
             proj.name = new_name
+            proj.key = new_key
             proj.description = request.form.get("description", "").strip()
-            if not commit_or_flash("Project name already exists."):
+            if not commit_or_flash("Project name already exists (or duplicate project key)."):
                 return redirect(url_for("project_edit", id=proj.id))
             flash("Project updated.", "success")
             return redirect(url_for("project_view", id=proj.id))
-        return render_template("project_form.html", project=proj)
+        return render_template("project_form.html", project=proj, key_locked=has_reqs)
 
     @app.route("/project/<int:id>/delete", methods=["POST"])
     @login_required

@@ -119,12 +119,13 @@ class TestRequirementOwnership(Base):
         assert client.get(f"/requirement/{req_id}/edit").status_code == 200
         resp = client.post(
             f"/requirement/{req_id}/edit",
-            data={"title": "Alice edited", "priority": "High", "status": "Active"},
+            data={"title": "Alice edited", "priority": "High", "status": "In Review"},
         )
         assert resp.status_code == 302
         assert self.db.count(Requirement, title="Alice edited") == 1
         assert client.post(f"/requirement/{req_id}/delete").status_code == 302
-        assert self.db.count(Requirement) == 0
+        assert self.db.count(Requirement, is_deleted=False) == 0
+        assert self.db.count(Requirement, is_deleted=True) == 1
 
     def test_other_user_cannot_edit_or_delete(self):
         req_id = self.db.add_requirement("Alice req", author="alice", priority="Low", status="Draft")
@@ -134,7 +135,7 @@ class TestRequirementOwnership(Base):
         assert (
             client.post(
                 f"/requirement/{req_id}/edit",
-                data={"title": "Bob edit", "priority": "High", "status": "Active"},
+                data={"title": "Bob edit", "priority": "High", "status": "In Review"},
             ).status_code
             == 403
         )
@@ -147,11 +148,12 @@ class TestRequirementOwnership(Base):
         assert client.get(f"/requirement/{req_id}/edit").status_code == 200
         resp = client.post(
             f"/requirement/{req_id}/edit",
-            data={"title": "Admin edited", "priority": "High", "status": "Active"},
+            data={"title": "Admin edited", "priority": "High", "status": "In Review"},
         )
         assert resp.status_code == 302
         assert client.post(f"/requirement/{req_id}/delete").status_code == 302
-        assert self.db.count(Requirement) == 0
+        assert self.db.count(Requirement, is_deleted=False) == 0
+        assert self.db.count(Requirement, is_deleted=True) == 1
 
     def test_missing_requirement_404(self):
         client = self.as_user("alice")

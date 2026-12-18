@@ -4,6 +4,8 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h2>Requirements</h2>
     <div>
+        <a href="{{ url_for('suspect_links') }}" class="btn btn-outline-warning me-1">Suspect Links</a>
+        <a href="{{ url_for('requirements_trash') }}" class="btn btn-outline-secondary me-1">Trash</a>
         <a href="{{ url_for('export_csv', **filters) }}" class="btn btn-outline-secondary me-1">Export CSV</a>
         <a href="{{ url_for('requirement_new') }}" class="btn btn-primary">New Requirement</a>
     </div>
@@ -14,7 +16,7 @@
     <div class="row g-2 align-items-end">
         <div class="col-md-3">
             <label class="form-label">Search</label>
-            <input type="text" class="form-control" name="q" value="{{ filters.q }}" placeholder="Title or description...">
+            <input type="text" class="form-control" name="q" value="{{ filters.q }}" placeholder="Key, title, or description...">
         </div>
         <div class="col-md-2">
             <label class="form-label">Status</label>
@@ -53,33 +55,57 @@
             </select>
         </div>
         <div class="col-md-1">
-            <button type="submit" class="btn btn-outline-secondary me-1">Filter</button>
-            <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">Clear</a>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="suspectOnly" name="suspect" value="1" {{ 'checked' if filters.suspect == '1' }}>
+                <label class="form-check-label small" for="suspectOnly">Suspect</label>
+            </div>
         </div>
     </div>
+    <div class="mt-2">
+        <input type="hidden" name="sort" value="{{ filters.sort }}">
+        <input type="hidden" name="dir" value="{{ filters.dir }}">
+        <button type="submit" class="btn btn-sm btn-outline-primary me-1">Filter</button>
+        <a href="{{ url_for('index') }}" class="btn btn-sm btn-outline-secondary">Clear</a>
+    </div>
 </form>
+
+{% macro sort_link(col, label) -%}
+    {% set next_dir = 'desc' if (filters.sort == col and filters.dir == 'asc') else 'asc' %}
+    <a class="text-decoration-none text-dark" href="{{ url_for('index', q=filters.q, status=filters.status, category=filters.category, priority=filters.priority, project=filters.project, suspect=filters.suspect, sort=col, dir=next_dir) }}">
+        {{ label }}{% if filters.sort == col %} {{ '▲' if filters.dir == 'asc' else '▼' }}{% endif %}
+    </a>
+{%- endmacro %}
 
 <!-- Results -->
 {% if requirements %}
 <div class="table-responsive">
-    <table class="table table-hover">
+    <table class="table table-hover align-middle">
         <thead class="table-light">
             <tr>
-                <th>ID</th>
-                <th>Title</th>
+                <th>{{ sort_link('req_key', 'Key') }}</th>
+                <th>{{ sort_link('title', 'Title') }}</th>
                 <th>Project</th>
                 <th>Category</th>
-                <th>Priority</th>
-                <th>Status</th>
+                <th>{{ sort_link('priority', 'Priority') }}</th>
+                <th>{{ sort_link('status', 'Status') }}</th>
                 <th>Author</th>
-                <th>Updated</th>
+                <th>{{ sort_link('updated_at', 'Updated') }}</th>
             </tr>
         </thead>
         <tbody>
             {% for req in requirements %}
+            {% set sc = suspect_counts.get(req.id, 0) %}
             <tr>
-                <td>{{ req.id }}</td>
-                <td><a href="{{ url_for('requirement_view', id=req.id) }}">{{ req.title }}</a></td>
+                <td class="text-nowrap">
+                    <a href="{{ url_for('requirement_view', id=req.id) }}" class="req-key text-decoration-none">{{ req.req_key }}</a>
+                    <span class="text-muted small">v{{ req.revision_number }}</span>
+                </td>
+                <td>
+                    <a href="{{ url_for('requirement_view', id=req.id) }}">{{ req.title }}</a>
+                    {% if sc > 0 %}
+                    <span class="badge bg-warning text-dark ms-1" title="Has suspect trace links">Suspect ({{ sc }})</span>
+                    {% endif %}
+                </td>
                 <td>{% if req.project_ref %}<a href="{{ url_for('project_view', id=req.project_ref.id) }}">{{ req.project_ref.name }}</a>{% else %}—{% endif %}</td>
                 <td>{{ req.category_ref.name if req.category_ref else '—' }}</td>
                 <td><span class="badge badge-priority-{{ req.priority }}">{{ req.priority }}</span></td>
@@ -118,11 +144,10 @@
     </ul>
 </nav>
 {% endif %}
-
 {% else %}
 <div class="text-center text-muted py-5">
     <p>No requirements found.</p>
-    <a href="{{ url_for('requirement_new') }}" class="btn btn-primary">Create your first requirement</a>
+    <a href="{{ url_for('requirement_new') }}" class="btn btn-primary">Create the first requirement</a>
 </div>
 {% endif %}
 {% endblock %}

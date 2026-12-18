@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import Category, Project, Requirement, User, create_app, db  # noqa: E402
+from app import Category, Project, Requirement, RequirementLink, RequirementRevision, User, create_app, db  # noqa: E402
 from app import reset_login_rate_limiter  # noqa: E402
 
 ADMIN_PASSWORD = "admin-password-123"
@@ -126,7 +126,7 @@ import types  # noqa: E402
 _helpers = types.ModuleType("helpers")
 for _name in (
     "make_app", "seed_users", "login", "csrf_token_from", "CsrfClient", "DbInfo",
-    "ADMIN_PASSWORD", "USER_PASSWORD", "Category", "Project", "Requirement",
+    "ADMIN_PASSWORD", "USER_PASSWORD", "Category", "Project", "Requirement", "RequirementLink", "RequirementRevision",
     "User", "db",
 ):
     setattr(_helpers, _name, globals()[_name])
