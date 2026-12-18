@@ -3,6 +3,24 @@
 All notable changes to Requirements Manager are documented in this file.
 The application version is stored in the top-level `VERSION` file.
 
+## [1.4.0] - 2026-12-18
+
+### Added
+
+- **Built-in starter template packs** stored as plain CSV files in `starter_templates/`: Hardware Engineering (UL / IEC), Embedded / Firmware, Software / Web App, and Network / Infrastructure. Each pack uses `ref` / `parent_ref` columns for its parent-child hierarchy. A starter template can be chosen when creating a project, or opened later from a project's **Starter Templates / Import** page. Both paths show a preview with checkboxes (Select all / Select none) so all rows or only selected rows are imported.
+- **CSV import** for any UTF-8 `.csv` file (up to 2 MiB and 2,000 data rows). The preview step shows the detected column mapping (which can be changed), the row count, and per-row errors and warnings: missing title, duplicate `ref`, unknown `parent_ref`, `parent_ref` cycles, and unknown priority (falls back to Medium with a warning). Imported requirements get fresh `PROJ-REQ-xxxx` keys, start in `Draft`, get an initial revision (version 1), and keep their hierarchy. Missing categories are created. Imports are written in one transaction.
+- **Export as Template CSV** on every project: active requirements in tree order with portable `ref` / `parent_ref` columns, without project-specific keys, approvals, timestamps, or deleted requirements. Cells that a spreadsheet could treat as a formula (starting with `=`, `+`, `-`, `@`, tab, or carriage return, or with an apostrophe before one) get a leading apostrophe, which the CSV import removes again so exported templates re-import unchanged.
+- **Duplicate Project** (project page and projects list): copies a project into a new project with a new name, a new key, and an optional description. Active requirements, their hierarchy, and trace links between them are copied. Copies get fresh `NEWKEY-REQ-xxxx` keys, start in `Draft` without approvals, copied links are not marked suspect, and each copy gets an initial revision (version 1). Deleted requirements and links to other projects or deleted requirements are skipped. The copy runs in one transaction.
+- **`/api/v1` endpoints**: `GET /api/v1/templates`, `GET /api/v1/templates/{template_id}`, `POST /api/v1/projects/{ref}/import/template`, `POST /api/v1/projects/{ref}/import/csv/preview`, `POST /api/v1/projects/{ref}/import/csv`, `GET /api/v1/projects/{ref}/export/template.csv`, and `POST /api/v1/projects/{ref}/duplicate`. They use the same logic as the web pages. Write endpoints need a `full` token. The CSV preview never writes, so `read` tokens may call it too. Session-authenticated POST requests need the `X-CSRFToken` header.
+- The OpenAPI 3.1.0 document describes the new endpoints and a new `Templates & import` tag.
+- **Favicon**: a document-tree icon served as `static/favicon.svg`, a multi-size `static/favicon.ico` (16, 32, and 48 px), and a 180x180 `static/apple-touch-icon.png`. The web pages and `/api/docs` link them, and `/favicon.ico` serves the icon so browsers do not get a 404.
+- Request bodies larger than 3 MiB are rejected with HTTP 413.
+
+### Notes
+
+- Verification method, acceptance criteria, tags, and type have no separate fields in the requirement model. On import they are stored as labeled paragraphs at the end of the description, and the template CSV export splits them back into their own columns.
+- No database schema changes and no new runtime dependencies.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

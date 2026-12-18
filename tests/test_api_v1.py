@@ -609,7 +609,7 @@ class TestErrorsAndIndex(ApiBase):
 
     def test_index(self):
         data = self.client.get("/api/v1", headers=self.alice_read).get_json()
-        assert data["version"] == "1.3.0"
+        assert data["version"] == "1.4.0"
         assert data["scope"] == "read"
         assert any(e.endswith("/api/v1/requirements") for e in data["endpoints"])
         assert self.client.get("/api/v1/", headers=self.alice).status_code == 200

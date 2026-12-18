@@ -39,6 +39,18 @@
                 <textarea class="form-control" id="description" name="description"
                           rows="4">{{ project.description if project else '' }}</textarea>
             </div>
+            {% if not project and starter_templates %}
+            <div class="mb-3">
+                <label for="starter_template" class="form-label">Starter Template (optional)</label>
+                <select class="form-select" id="starter_template" name="starter_template">
+                    <option value="">None (start with an empty project)</option>
+                    {% for t in starter_templates %}
+                    <option value="{{ t.id }}">{{ t.name }} ({{ t.row_count }} requirements)</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">If you choose a starter template, you can preview it and select which requirements to import after the project is created.</div>
+            </div>
+            {% endif %}
             <button type="submit" class="btn btn-primary">{{ 'Update' if project else 'Create' }}</button>
             {% if project %}
             <a href="{{ url_for('project_view', id=project.id) }}" class="btn btn-outline-secondary">Cancel</a>

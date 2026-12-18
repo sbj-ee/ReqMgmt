@@ -156,6 +156,8 @@ class Config:
     LOGIN_RATE_LIMIT_WINDOW = 300  # seconds
     AUTO_CREATE_DB = True
     WTF_CSRF_TIME_LIMIT = None  # tokens valid for the life of the session
+    # Upload limit (CSV import and JSON bodies); larger requests get HTTP 413.
+    MAX_CONTENT_LENGTH = 3 * 1024 * 1024
     MIN_PASSWORD_LENGTH = 8
 
     @staticmethod

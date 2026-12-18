@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Starter Templates / Import - {{ project.name }}{% endblock %}
+{% block content %}
+<div class="mb-3">
+    <a href="{{ url_for('project_view', id=project.id) }}">&larr; Back to {{ project.name }}</a>
+</div>
+
+<h2 class="mb-3"><span class="badge bg-secondary req-key me-2">{{ project.key }}</span>Starter Templates / Import</h2>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header">Built-in Starter Templates</div>
+            <div class="card-body">
+                <p class="text-muted">Preview a starter template pack and choose which requirements to import. Imported requirements get fresh <span class="req-key">{{ project.key }}-REQ-xxxx</span> IDs and start in Draft.</p>
+                <div class="list-group">
+                    {% for t in templates %}
+                    <div class="list-group-item">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="me-3">
+                                <h5 class="mb-1">{{ t.name }}</h5>
+                                <p class="mb-1 small">{{ t.description }}</p>
+                                <div class="small text-muted">{{ t.row_count }} requirements &middot; Categories: {{ t.categories | join(', ') }}</div>
+                            </div>
+                            <a href="{{ url_for('project_import_template', id=project.id, template_id=t.id) }}" class="btn btn-sm btn-outline-primary text-nowrap">Preview</a>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card mb-3">
+            <div class="card-header">Import a CSV File</div>
+            <div class="card-body">
+                <p class="text-muted small">Upload any UTF-8 <code>.csv</code> file (up to 2 MiB, at most 2,000 rows). You will see a preview with column mapping and validation before anything is imported.</p>
+                <form method="POST" action="{{ url_for('project_import_csv_preview', id=project.id) }}" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label for="csv_file" class="form-label">CSV file</label>
+                        <input type="file" class="form-control" id="csv_file" name="csv_file" accept=".csv,text/csv" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Upload and Preview</button>
+                </form>
+                <hr>
+                <p class="small mb-1"><strong>Recognized columns</strong> (header names are matched automatically; you can remap them in the preview):</p>
+                <p class="small text-muted mb-1"><code>ref</code>, <code>parent_ref</code>, <code>title</code> (required), <code>description</code>, <code>category</code>, <code>priority</code>, <code>sort_order</code>, <code>rationale</code>, <code>verification_method</code>, <code>acceptance_criteria</code>, <code>tags</code>, <code>type</code>, <code>status</code>.</p>
+                <p class="small text-muted mb-0">Verification method, acceptance criteria, tags, and type are stored as labeled sections at the end of the description. Status is ignored because imports start in Draft.</p>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header">Export as Template CSV</div>
+            <div class="card-body">
+                <p class="text-muted small">Download this project's active requirements as a portable template CSV (with <code>ref</code> / <code>parent_ref</code> columns) that can be imported into another project.</p>
+                <a href="{{ url_for('project_export_template', id=project.id) }}" class="btn btn-outline-secondary">Export as Template CSV</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

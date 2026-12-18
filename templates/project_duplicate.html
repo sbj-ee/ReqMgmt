@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Duplicate Project - {{ project.name }}{% endblock %}
+{% block content %}
+<div class="mb-3">
+    <a href="{{ url_for('project_view', id=project.id) }}">&larr; Back to {{ project.name }}</a>
+</div>
+
+<div class="row justify-content-center">
+    <div class="col-md-7">
+        <h2 class="mb-3">Duplicate Project</h2>
+        <p class="text-muted">Create a new project from <span class="badge bg-secondary req-key">{{ project.key }}</span> {{ project.name }}. All active requirements, their parent-child hierarchy, and trace links between them are copied. Copied requirements get fresh IDs with the new project key, start in Draft, and have no approvals or suspect flags. Requirements in Trash are not copied.</p>
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="mb-3">
+                <label for="name" class="form-label">New Project Name</label>
+                <input type="text" class="form-control" id="name" name="name" value="{{ form.name }}" maxlength="120" required>
+            </div>
+            <div class="mb-3">
+                <label for="key" class="form-label">New Project Key (2-12 uppercase letters/digits)</label>
+                <input type="text" class="form-control req-key" id="key" name="key" value="{{ form.key }}" maxlength="12" placeholder="Leave blank to auto-generate">
+                <div class="form-text">Used as the prefix for the copied requirement IDs (for example NEWKEY-REQ-0001).</div>
+            </div>
+            <div class="mb-3">
+                <label for="description" class="form-label">Description (optional)</label>
+                <textarea class="form-control" id="description" name="description" rows="4">{{ form.description }}</textarea>
+                <div class="form-text">Leave blank to keep the source project's description.</div>
+            </div>
+            <button type="submit" class="btn btn-primary">Duplicate Project</button>
+            <a href="{{ url_for('project_view', id=project.id) }}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

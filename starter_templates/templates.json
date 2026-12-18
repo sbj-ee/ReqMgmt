@@ -1,0 +1,22 @@
+[
+  {
+    "id": "hardware-ul-iec",
+    "name": "Hardware Engineering (UL / IEC)",
+    "description": "Starter requirements for electrical hardware safety and compliance: UL/IEC 62368-1 and IEC 61010-1 safety, insulation, creepage and clearance, dielectric withstand (hi-pot), thermal and abnormal operation, flammability and enclosure, EMC/EMI (FCC, CISPR, IEC 61000), ESD, environmental, and labeling and compliance documentation."
+  },
+  {
+    "id": "embedded-firmware",
+    "name": "Embedded / Firmware",
+    "description": "Starter requirements for embedded firmware: power, boot and reset, watchdog supervision, communications, OTA updates and security, fault handling, and memory and timing."
+  },
+  {
+    "id": "software-web-app",
+    "name": "Software / Web App",
+    "description": "Starter requirements for software and web applications: authentication and RBAC, data integrity and audit, API and OpenAPI, performance and availability, and backup and recovery."
+  },
+  {
+    "id": "network-infrastructure",
+    "name": "Network / Infrastructure",
+    "description": "Starter requirements for network infrastructure: redundancy and high availability, routing, BGP and VLANs, monitoring and alerting, security, TLS and firewall, and disaster recovery and change control."
+  }
+]
