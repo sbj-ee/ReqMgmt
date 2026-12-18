@@ -315,7 +315,9 @@ def _clean(value):
 
 def compose_description(values):
     """Description plus labeled sections for fields without their own column."""
-    parts = [(values.get("description") or "").strip()]
+    # Keep leading/trailing whitespace (for example a leading tab) so guarded
+    # formula-like cells round-trip exactly.
+    parts = [(values.get("description") or "")]
     for field, label in SECTION_FIELDS:
         val = (values.get(field) or "").strip()
         if val:
@@ -338,7 +340,9 @@ def split_description(description):
             paragraphs.pop()
         else:
             break
-    return "\n\n".join(paragraphs).strip(), extras
+    if not extras:
+        return (description or ""), extras
+    return "\n\n".join(paragraphs).rstrip(), extras
 
 
 ROW_FIELDS = [
