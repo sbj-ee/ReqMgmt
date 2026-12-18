@@ -16,6 +16,7 @@ A Flask web application for managing business requirements — compliance, regul
 - **Self-service password change** for all users
 - **Pagination** across all list views
 - **Health check** endpoint at `/health`
+- **Starter templates, CSV import, and Duplicate Project** — four built-in starter template packs (Hardware Engineering UL/IEC, Embedded/Firmware, Software/Web App, Network/Infrastructure), CSV import with preview, column mapping, and validation, Export as Template CSV, and Duplicate Project (see [Starter templates, CSV import, and Duplicate Project](#starter-templates-csv-import-and-duplicate-project))
 - **JSON REST API** under `/api/v1` with per-user Bearer API tokens, an OpenAPI 3.1.0 document, and self-contained `/api/docs` (see [JSON API](#json-api))
 - **Version display**: the application version is shown in the footer of every page and reported by `/health`
 
@@ -124,6 +125,51 @@ flask --app app db upgrade
 flask --app app db upgrade
 ```
 
+## Starter templates, CSV import, and Duplicate Project
+
+Version 1.4.0 adds:
+
+### Starter template packs
+
+Four built-in packs are stored as plain CSV files in `starter_templates/` (listed in `starter_templates/templates.json`):
+
+| Pack | id | Contents |
+|---|---|---|
+| Hardware Engineering (UL / IEC) | `hardware-ul-iec` | UL/IEC 62368-1 and IEC 61010-1 safety, insulation, creepage and clearance, dielectric withstand (hi-pot), thermal and abnormal operation, flammability and enclosure, EMC/EMI (FCC, CISPR, IEC 61000), ESD, environmental, labeling and compliance documentation |
+| Embedded / Firmware | `embedded-firmware` | Power, boot and reset, watchdog supervision, communications, OTA updates and security, fault handling, memory and timing |
+| Software / Web App | `software-web-app` | Authentication and RBAC, data integrity and audit, API and OpenAPI, performance and availability, backup and recovery |
+| Network / Infrastructure | `network-infrastructure` | Redundancy and high availability, routing, BGP and VLANs, monitoring and alerting, security, TLS and firewall, disaster recovery and change control |
+
+Each pack uses `ref` and `parent_ref` columns to describe its hierarchy. Packs also carry `verification_method` and `acceptance_criteria` columns.
+
+- **When creating a project**: choose a pack in the optional **Starter Template** field. After the project is created, the template preview opens.
+- **For an existing project**: open **Starter Templates / Import** on the project page.
+
+The preview lists every row with its hierarchy and validation results. Use the checkboxes, **Select all**, or **Select none** to choose rows, then **Import Selected** or **Import All Valid Rows**. If a selected row's parent is not imported, the row is attached to its nearest imported ancestor, or placed at the top level.
+
+### CSV import
+
+On **Starter Templates / Import**, upload a UTF-8 `.csv` file (up to 2 MiB and 2,000 data rows). Nothing is written until you confirm the preview.
+
+The preview shows the column mapping, the row count, and per-row errors and warnings. Common header names are recognized automatically (`ref`, `parent_ref`, `title`, `description`, `category`, `priority`, `sort_order`, `rationale`, `verification_method`, `acceptance_criteria`, `tags`, `type`, `status`, and aliases such as `name` or `summary` for the title). You can change the mapping and re-validate.
+
+| Condition | Result |
+|---|---|
+| Missing title, duplicate `ref`, unknown `parent_ref`, `parent_ref` cycle, invalid `ref`, title over 200 characters | Row error. The row cannot be imported. |
+| Unknown priority | Warning. Medium is used. |
+| `status` other than Draft | Warning. Ignored, because imports start in Draft. |
+| No column maps to `title` | File error. Nothing can be imported. |
+
+On import, each requirement gets a fresh `PROJ-REQ-xxxx` key, starts in `Draft`, gets an initial revision (version 1), and keeps its parent-child hierarchy. Missing categories are created (category names are matched case-insensitively). The `rationale` column becomes the initial revision's change rationale. Verification method, acceptance criteria, tags, and type have no separate fields in the requirement model, so they are stored as labeled paragraphs at the end of the description.
+
+### Export as Template CSV
+
+**Export as Template CSV** on a project downloads its active requirements in tree order with portable `ref` / `parent_ref` values (`R1`, `R2`, ...). Project-specific keys, approvals, timestamps, and deleted requirements are left out. The file can be imported into any project. Cells that a spreadsheet could treat as a formula (starting with `=`, `+`, `-`, `@`, tab, or carriage return) get a leading apostrophe. The CSV import removes that apostrophe again, so an exported template re-imports unchanged. The existing requirements export (`/export`) already applies the same protection.
+
+### Duplicate Project
+
+**Duplicate Project** on a project page (or **Duplicate** in the projects list) creates a new project with a new name, a new key (validated and unique; derived from the name if left blank), and an optional description (the source description is kept if left blank). It copies all active requirements, their hierarchy, and trace links between them. Copies get fresh `NEWKEY-REQ-xxxx` keys, start in `Draft` without approvals, copied links are not marked suspect, and each copy gets an initial revision (version 1). Deleted requirements, and links to other projects or to deleted requirements, are skipped. The whole copy is one transaction, so a failure leaves nothing behind.
+
 ## JSON API
 
 Version 1.3.0 adds a JSON REST API under `/api/v1`.
@@ -137,7 +183,7 @@ Each signed-in user can create personal API tokens on the **API Tokens** page (u
 
 | Scope | Allowed |
 |---|---|
-| `read` | Read requests only (`GET`, `HEAD`) |
+| `read` | Read requests only (`GET`, `HEAD`), plus the CSV import preview (`POST .../import/csv/preview`), which never writes |
 | `full` | Read and write requests |
 
 The raw token (`rm_...`) is shown only once, right after it is created. Only its SHA-256 hash is stored. A token acts as the user who created it, so it has the same permissions as that user (for example, only administrators can approve requirements). Revoking a token takes effect immediately.
@@ -174,6 +220,22 @@ Responses are JSON. Errors use the form `{"error": "message"}`, plus a `details`
 | GET, POST | `/api/v1/categories` | List, create (admin) categories |
 | GET, PATCH, DELETE | `/api/v1/categories/{id}` | Get, rename (admin), delete (admin) |
 | GET | `/api/v1/users`, `/api/v1/users/{id}` | User list (admin, read only) |
+| GET | `/api/v1/templates`, `/api/v1/templates/{template_id}` | List starter template packs, preview one pack |
+| POST | `/api/v1/projects/{id or key}/import/template` | Import a starter template, all rows or selected `refs` (`full`) |
+| POST | `/api/v1/projects/{id or key}/import/csv/preview` | Preview and validate CSV without writing (`read` or `full`) |
+| POST | `/api/v1/projects/{id or key}/import/csv` | Import CSV, all valid rows or selected `refs` (`full`) |
+| GET | `/api/v1/projects/{id or key}/export/template.csv` | Download the project as a portable template CSV |
+| POST | `/api/v1/projects/{id or key}/duplicate` | Duplicate a project (`full`) |
+
+### Upgrading to 1.4.0
+
+1.4.0 does not change the database schema. No migration is needed, and `flask --app app db current` should still show `0003_api_tokens_v130`. There are no new Python dependencies or environment variables.
+
+1. Deploy the new code, including the new `transfer.py` module and the `starter_templates/` directory.
+2. Restart the application.
+3. Check `/health` reports `1.4.0`, and that `/favicon.ico` returns the icon.
+
+Request bodies larger than 3 MiB are now rejected with HTTP 413 (CSV imports are limited to 2 MiB and 2,000 data rows).
 
 ### Upgrading to 1.3.0
 

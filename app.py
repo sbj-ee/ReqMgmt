@@ -1026,6 +1026,10 @@ def register_routes(app):
 
     # -- Health -------------------------------------------------------------
 
+    @app.route("/favicon.ico")
+    def favicon():
+        return app.send_static_file("favicon.ico")
+
     @app.route("/health")
     def health():
         try:

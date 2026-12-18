@@ -54,7 +54,7 @@ class TestOpenApi(Base):
         spec = self.spec()
         assert spec["openapi"] == "3.1.0"
         OpenAPIV31SpecValidator(spec).validate()
-        assert spec["info"]["version"] == file_version() == "1.3.0"
+        assert spec["info"]["version"] == file_version() == "1.4.0"
         scheme = spec["components"]["securitySchemes"]["bearerAuth"]
         assert scheme["type"] == "http" and scheme["scheme"] == "bearer"
         assert {"bearerAuth": []} in spec["security"]
