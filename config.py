@@ -18,6 +18,27 @@ SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
 _secret_key_lock = threading.Lock()
 
 
+VERSION_FILE = os.path.join(BASE_DIR, "VERSION")
+UNKNOWN_VERSION = "unknown"
+
+
+def load_app_version(path=VERSION_FILE):
+    """Return the application version from the VERSION file (single source of truth).
+
+    Falls back to "unknown" if the file is missing, unreadable, or empty, so a
+    packaging mistake never prevents the application from starting.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            version = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return UNKNOWN_VERSION
+    return version or UNKNOWN_VERSION
+
+
+APP_VERSION = load_app_version()
+
+
 def env_bool(name, default=False):
     """Parse a boolean environment variable (1/true/yes/on)."""
     value = os.environ.get(name)
@@ -123,6 +144,7 @@ def build_database_uri():
 
 
 class Config:
+    APP_VERSION = APP_VERSION
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"

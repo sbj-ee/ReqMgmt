@@ -410,6 +410,7 @@ def register_hooks(app):
         return {
             "registration_open": registration_open,
             "min_password_length": app.config.get("MIN_PASSWORD_LENGTH", 8),
+            "app_version": app.config.get("APP_VERSION", "unknown"),
         }
 
     @app.errorhandler(CSRFError)
@@ -547,10 +548,24 @@ def register_routes(app):
     def health():
         try:
             db.session.execute(db.text("SELECT 1"))
-            return jsonify(status="ok", database="ok"), 200
+            return (
+                jsonify(
+                    status="ok",
+                    database="ok",
+                    version=app.config.get("APP_VERSION", "unknown"),
+                ),
+                200,
+            )
         except Exception:
             db.session.rollback()
-            return jsonify(status="error", database="unavailable"), 503
+            return (
+                jsonify(
+                    status="error",
+                    database="unavailable",
+                    version=app.config.get("APP_VERSION", "unknown"),
+                ),
+                503,
+            )
 
     # -- Auth ---------------------------------------------------------------
 
