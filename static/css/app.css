@@ -18,3 +18,6 @@ body { background-color: #f8f9fa; }
 .diff-ins { background-color: #d1e7dd; }
 .diff-lineno { width: 3.5rem; color: #6c757d; text-align: right; user-select: none; }
 .tree-row { border-left: 2px solid #dee2e6; }
+.token-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.token-value { flex: 1 1 20rem; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.copy-status { color: #198754; }

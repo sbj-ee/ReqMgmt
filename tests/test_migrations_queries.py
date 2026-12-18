@@ -58,7 +58,7 @@ class TestMigrations:
         tables = sqlite_tables(db_path)
         assert {"users", "projects", "categories", "requirements", "requirement_revisions", "requirement_links", "alembic_version"} <= tables
         result = run_flask_db(["current"], db_path)
-        assert "0002_rm_core_v120" in (result.stdout + result.stderr)
+        assert "0003_api_tokens_v130" in (result.stdout + result.stderr)
         result = run_flask_db(["check"], db_path)
         assert result.returncode == 0, result.stdout + result.stderr
 
@@ -96,7 +96,7 @@ class TestMigrations:
         conn = sqlite3.connect(db_path)
         try:
             assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [
-                ("0002_rm_core_v120",)
+                ("0003_api_tokens_v130",)
             ]
             # stamp must not touch data (default categories seeded at startup)
             assert conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 5
