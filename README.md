@@ -13,6 +13,7 @@ A Flask web application for managing business requirements — compliance, regul
 - **Self-service password change** for all users
 - **Pagination** across all list views
 - **Health check** endpoint at `/health`
+- **Version display**: the application version is shown in the footer of every page and reported by `/health`
 
 ## Security
 
@@ -134,6 +135,12 @@ Restore with:
 ```bash
 mariadb -u reqmgmt_user -p requirements < requirements-YYYY-MM-DD.sql
 ```
+
+## Version
+
+The application version is stored in the top-level `VERSION` file, which is the single source of truth. It is displayed as `v<version>` in the footer of every page (including the login page) and returned in the `version` field of the `GET /health` JSON response. If the `VERSION` file is missing or empty, the version is reported as `unknown`.
+
+When releasing, update `VERSION` together with any release notes.
 
 ## Tests
 

@@ -10,3 +10,5 @@ body { background-color: #f8f9fa; }
 .badge-status-Approved { background-color: #198754; }
 .badge-status-Deprecated { background-color: #dc3545; }
 .pre-wrap { white-space: pre-wrap; }
+.app-footer { border-top: 1px solid #dee2e6; }
+.app-version { font-variant-numeric: tabular-nums; }

@@ -275,7 +275,9 @@ class TestHealth:
         app = make_app()
         resp = app.test_client().get("/health")
         assert resp.status_code == 200
-        assert resp.get_json() == {"status": "ok", "database": "ok"}
+        data = resp.get_json()
+        assert data["status"] == "ok"
+        assert data["database"] == "ok"
         drop(app)
 
     def test_health_db_down_returns_503(self, monkeypatch):
